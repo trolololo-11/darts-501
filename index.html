@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Darts 501</title>
 <style>
 :root{--bg:#1b1a18;--panel:#282622;--chalk:#f3ecda;--dim:#b5ad9b;--red:#d3342f;--green:#1f7f4a}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0;touch-action:manipulation}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--chalk);font:16px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif;color-scheme:dark}
 button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:6px;border:1px solid #5a554b;background:#35322c;padding:0 14px}
@@ -18,29 +18,73 @@ button.main{background:var(--red);border-color:var(--red);font-weight:700}
 #setup label{display:grid;gap:4px;color:var(--dim)}#setup label *{color:var(--chalk)}
 #setup .wide{grid-column:1/-1}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-#game{max-width:1300px;margin:auto;padding:14px;display:grid;gap:14px}
+#game{--gap:12px;padding:max(var(--gap),env(safe-area-inset-top)) max(var(--gap),env(safe-area-inset-right)) max(var(--gap),env(safe-area-inset-bottom)) max(var(--gap),env(safe-area-inset-left));display:grid;gap:var(--gap);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #players{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.p{background:var(--panel);border-radius:8px;padding:14px 18px;opacity:.6}
+.p{background:var(--panel);border-radius:8px;padding:10px 18px;opacity:.6;display:flex;flex-direction:column;justify-content:space-between}
 .p.on{opacity:1;background:var(--green)}
-.p .top{display:flex;justify-content:space-between;gap:10px;font-size:20px;font-weight:600}
+.p .top{display:flex;justify-content:space-between;gap:0 14px;font-size:32px;line-height:1.2;font-weight:600}
+.p .top span:last-child{flex:none}
 .p .top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.p .big{font-size:clamp(72px,14vw,170px)}
-.p small{font-size:15px}
+.p .big{font-size:min(17vw,29vh)}
+.p small{font-size:28px;line-height:1.2;font-weight:600}
 #turn{display:grid;grid-template-columns:repeat(3,1fr) 1.2fr;gap:10px}
-.slot{height:76px;font-size:34px;background:var(--panel)}
+.slot{height:96px;font-size:60px;padding:0;background:var(--panel)}
 .slot.sel{background:var(--red)}
-#sum{display:grid;place-content:center;text-align:center;font-size:44px}
-#status{min-height:28px;font-size:19px;font-weight:600}
-#views{display:grid;grid-template-columns:1.45fr 1fr;gap:14px;align-items:start}
+#sum{display:grid;place-content:center;text-align:center;font-size:72px}
+#status b{display:block;font-size:54px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status span{display:block;font-size:20px;line-height:1.35;min-height:2.7em}
+#views{display:grid;gap:12px;align-content:start}
+#cam{width:min(100%,calc(var(--camh)*var(--ar,1.78)));margin:auto}
+#hint{color:var(--dim);margin:4px 0 0;text-align:center}
+#next{min-width:150px}#cams{max-width:210px}
+#nudge{display:none}#nudge button{width:56px;height:48px;padding:0;font-size:20px}
+#game.cal #nudge{display:flex}
+/* a margin that also takes touches, so a dot at the very edge can be grabbed from outside */
+#game.cal #camBox{padding:20px;touch-action:none;cursor:crosshair}
+#game.cal #players,#game.cal #turn,#game.cal #play,#game.cal #boardBox{display:none}
 canvas{width:100%;display:block;border-radius:8px;background:#000}
 #cam.cal{touch-action:none;cursor:crosshair}
 #board{background:none;cursor:pointer}
-.tools{margin-top:10px}
-#msg{color:var(--dim);margin:8px 0 0}
-@media(max-width:760px){#views{grid-template-columns:1fr}.slot{font-size:24px}#sum{font-size:30px}}
+#game.cal{--camh:calc(100dvh - 270px)}
+/* laptop: scores on the left, board and camera on the right */
+@media(min-width:761px) and (min-height:500px){
+#game:not(.cal){--side:min(34vw,58vh);--camh:calc(100dvh - var(--side) - 72px);min-height:100dvh;grid-template-columns:minmax(0,1fr) var(--side);grid-template-rows:minmax(0,1fr) repeat(4,auto)}
+#game:not(.cal)>*{grid-column:1}#game:not(.cal)>#views{grid-column:2;grid-row:1/6}
+}
+/* phone: the board takes the camera's place only while a dart is entered by hand */
+@media(max-width:760px),(max-height:499px){
+#game{--gap:8px}#players{gap:8px}#hint{display:none}
+#game:not(.fix):not(.nocam) #boardBox,#game.fix #camBox{display:none}
+#game.fix #board{touch-action:none}
+.slot{height:54px;font-size:32px}#sum{font-size:42px}
+#status b{font-size:32px}#status span{font-size:15px;line-height:1.25;min-height:2.5em}
+#full{display:none}#play{flex-wrap:nowrap}#play button{white-space:nowrap;padding:0 9px;flex:1 1 auto}#next{min-width:0}
+}
+@media(max-width:760px) and (min-height:500px){
+#game{--camh:calc(66dvh - 254px)}#game.cal{--camh:calc(100dvh - 380px)}#game.fix #players{display:none}
+#players{grid-template-columns:1fr}
+.p{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr;padding:6px 14px;gap:0 10px}
+.p .top{display:block;font-size:24px}.p .top span{display:block}.p .top span:last-child{font-size:18px}
+.p .big{grid-area:1/2/3/3;font-size:min(40vw,17dvh)}.p small{font-size:17px;align-self:end}
+#play button{font-size:14px;padding:0 4px}
+#game.nocam #players{grid-template-columns:1fr 1fr}#game.nocam .p{display:block}#game.nocam .p .big{font-size:21vw}#game.nocam #views{order:1}
+#game.nocam:not(.fix) #board{width:min(100%,max(240px,calc(100dvh - 440px)));margin:auto}
+}
+@media(max-height:499px){
+#game{--camh:calc(100dvh - 124px);grid-template-columns:minmax(0,1fr) 36vw;grid-template-rows:minmax(0,1fr) repeat(3,auto);min-height:100dvh}
+#game>*{grid-column:1}#game>#views{grid-column:2;grid-row:1/3}#game>#tools{grid-column:2;grid-row:3/5;align-content:end}
+#game.fix>#views,#game.nocam>#views{grid-row:1/5}#game.fix>#tools{display:none}#game.nocam>#tools{grid-column:1;grid-row:5}
+#board{width:min(100%,calc(100dvh - 20px));margin:auto}
+.p{padding:4px 12px}.p .top{font-size:20px}.p .big{font-size:min(15vw,max(64px,calc(100dvh - 264px)))}.p small{font-size:17px}#game.nocam .p .big{font-size:20dvh}
+.slot{height:48px}#play button,#tools button,#tools select{font-size:14px;padding:0 8px}
+#game.cal{--camh:calc(100dvh - 56px);grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:auto 1fr}
+#game.cal>#views{grid-column:1;grid-row:1/3}#game.cal>#status{grid-column:2;grid-row:1}#game.cal>#tools{grid-column:2;grid-row:2;align-content:end}
+#game.cal #status b{font-size:28px}
+}
 </style></head><body>
 
 <main id="setup"><h1 class="big">Darts 501</h1>
+<p>Put the camera where it sees the whole board and will not get knocked. Next, you line up the board on screen, then the camera keeps score.</p>
 <form id="form">
 <label>Player 1<input id="n0" value="Player 1" maxlength="20"></label>
 <label>Player 2<input id="n1" value="Player 2" maxlength="20"></label>
@@ -54,17 +98,17 @@ canvas{width:100%;display:block;border-radius:8px;background:#000}
 
 <main id="game" hidden>
 <section id="players"></section>
-<div id="status" role="status"></div>
+<div id="status" role="status"><b class="big"></b> <span></span></div>
 <section id="turn"><button class="slot big"></button><button class="slot big"></button><button class="slot big"></button><div id="sum" class="big"></div></section>
-<div class="row"><button class="main" id="next">Next player</button><button id="miss">Miss</button><button id="undo">Undo</button><button id="voice"></button><button id="quit">New game</button></div>
+<div class="row" id="play"><button class="main" id="next">Next player</button><button id="miss">Miss</button><button id="undo">Undo</button><button id="voice"></button><button id="full">Full screen</button><button id="quit">New game</button></div>
 <section id="views">
-<div><canvas id="cam" width="1280" height="720" tabindex="0" aria-label="Camera view"></canvas>
-<div class="row tools"><select id="cams" aria-label="Camera"></select><button id="calBtn">Line up board</button><button id="resetBtn" hidden>Reset dots</button><button id="emptyBtn">Board is empty now</button>
+<div id="boardBox"><canvas id="board" width="800" height="800" aria-label="Tap to enter or correct a dart"></canvas>
+<p id="hint"></p></div>
+<div id="camBox"><canvas id="cam" width="1280" height="720" tabindex="0" aria-label="Camera view"></canvas></div>
+</section>
+<div class="row" id="tools"><div class="row" id="nudge"><button aria-label="Nudge left">◀</button><button aria-label="Nudge up">▲</button><button aria-label="Nudge down">▼</button><button aria-label="Nudge right">▶</button></div><select id="cams" aria-label="Camera"></select><button id="calBtn">Line up board</button><button id="resetBtn" hidden>Reset dots</button><button id="findBtn" hidden>Find board</button><button id="saveTest" hidden>Save test</button><button id="emptyBtn">Board is empty now</button>
 <span id="demoTools" class="row" hidden><button id="throwBtn">Throw a dart</button><button id="pullBtn">Pull darts out</button></span></div>
-<p id="msg"></p></div>
-<div><canvas id="board" width="800" height="800" aria-label="Tap to enter or correct a dart"></canvas>
-<p id="hint" style="color:var(--dim);margin:8px 0 0;text-align:center"></p></div>
-</section></main>
+</main>
 
 <script>
 {
@@ -177,6 +221,106 @@ function outward(H,w,h){
   return(x,y,z)=>{const o=[0,1,2].map(i=>p[i]*x+q[i]*y+T[i]+n[i]*z);return[f*o[0]/o[2]+cx,f*o[1]/o[2]+cy]};
 }
 
+/* ---------- automatic line-up ----------
+   Only the light wedges are bright in all three colours at once (rings, numbers and black wedges are not),
+   so the board is found by sliding that pattern over the picture until it fits best. 20 is taken to be on top. */
+const PATTERN=(()=>{const P=[];
+  for(const r of[24,34,46,58,70,82,90,94,97,101,103,105,109,112,116,124,136,148,154,157,160,164,166,168,174,184])for(let i=0;i<20;i++)for(const o of[-6,-2,2,6]){
+    if(r<40&&Math.abs(o)>4)continue;const a=(i*18+o)*Math.PI/180;
+    P.push([r*Math.sin(a),-r*Math.cos(a),i%2&&r<162&&(r<99||r>107)?1:0])}
+  return P})();
+const COARSE=PATTERN.filter((p,i)=>{const r=Math.hypot(p[0],p[1]);return i%4===1&&[46,70,94,124,148,174].some(q=>Math.abs(q-r)<1)});
+const SPARSE=PATTERN.filter((p,i)=>i%5===0);
+function whiteness(src,w,h,size){
+  const k=Math.min(1,size/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height).data,m=new Float32Array(c.width*c.height);
+  for(let i=0;i<m.length;i++)m[i]=Math.min(d[i*4],d[i*4+1],d[i*4+2]);
+  return{m,w:c.width,h:c.height,k};
+}
+/* correlation between the pattern and the picture under a transform: 1 is a perfect fit */
+function fit(g,H,P){
+  let n=0,s=0,s2=0,t=0,st=0;const W=g.w,M=g.m;
+  for(const[x,y,v]of P){
+    const q=H[6]*x+H[7]*y+1,X=(H[0]*x+H[1]*y+H[2])/q,Y=(H[3]*x+H[4]*y+H[5])/q;
+    if(!(X>=0&&Y>=0&&X<W-1&&Y<g.h-1)){n++;s+=128;s2+=16384;t+=v;st+=128*v;continue}
+    const a=X|0,b=Y|0,f=X-a,e=Y-b,i=b*W+a,z=(M[i]*(1-f)+M[i+1]*f)*(1-e)+(M[i+W]*(1-f)+M[i+W+1]*f)*e;
+    n++;s+=z;s2+=z*z;t+=v;st+=z*v;
+  }
+  return(n*st-s*t)/Math.sqrt((n*s2-s*s)*(n*t-t*t)+1e-6);
+}
+function refine(g,pts,P,step,min){
+  let p=pts.map(q=>[...q]),best=fit(g,homography(CAL,p),P);
+  const move=[];for(const dx of[[1,0],[0,1]]){
+    move.push([dx,dx,dx,dx]);                                        // shift
+    for(let i=0;i<4;i++)move.push([0,1,2,3].map(j=>j===i?dx:[0,0])); // one corner
+  }
+  const from=(q,m,s)=>m?q.map((v,i)=>[v[0]+m[i][0]*s,v[1]+m[i][1]*s]):(()=>{const x=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,y=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,r=Math.hypot(q[0][0]-x,q[0][1]-y);return q.map(v=>[x+(v[0]-x)*(1+s/r),y+(v[1]-y)*(1+s/r)])})();
+  move.push(null);                                                   // size
+  while(step>min){let hit=false;
+    for(const m of move)for(const s of[step,-step]){const q=from(p,m,s),H=homography(CAL,q);if(!H)continue;const f=fit(g,H,P);if(f>best){best=f;p=q;hit=true}}
+    if(!hit)step/=2}
+  return{pts:p,score:best};
+}
+const rest=()=>new Promise(r=>setTimeout(r));
+async function findBoard(src,w,h){
+  const g=whiteness(src,w,h,150),top=[],R0=Math.min(g.w,g.h)/2;
+  for(let ry=R0*1.05;ry>Math.max(16,R0*.3);ry*=.91){
+    await rest();
+    for(const asp of[1.25,1.1,1,.9,.8,.71,.62,.54])for(const b of[-.16,0,.16])for(const c of[-.16,0,.16]){
+      const a=ry*asp/170,d=ry/170,B=b*ry/170,C=c*ry/170,st=Math.max(1.5,ry*.055);let bs=0,bp=null;
+      if(ry*asp>g.w*.55)continue;
+      for(let cy=ry*.8;cy<g.h-ry*.8;cy+=st)for(let cx=ry*asp*.8;cx<g.w-ry*asp*.8;cx+=st){
+        const f=fit(g,[a,B,cx,C,d,cy,0,0],COARSE);if(f>bs){bs=f;bp=[a,B,cx,C,d,cy,0,0,1]}}
+      if(bp)top.push({f:bs,H:bp});
+    }
+  }
+  top.sort((a,b)=>b.f-a.f);
+  let best={score:-1};
+  for(const t of top.slice(0,24)){await rest();const r=refine(g,CAL.map(p=>map(t.H,...p)),SPARSE,2.5,.3);if(r.score>best.score)best=r}
+  if(best.score<.5)return null;
+  for(const size of[400,1000]){await rest();const q=whiteness(src,w,h,size),z=q.k/best.k0||q.k/g.k;
+    const r=refine(q,best.pts.map(p=>p.map(v=>v*z)),PATTERN,3,.08);best={pts:r.pts,score:r.score,k0:q.k}}
+  return{pts:best.pts.map(p=>p.map(v=>v/best.k0)),score:best.score};
+}
+
+/* line up by itself: find the board, zoom so it fills the picture, then find it again more exactly */
+const track=()=>V.src===video?stream?.getVideoTracks()[0]:null;
+async function setZoom(z){
+  const t=track(),c=t?.getCapabilities?.().zoom;if(!c)return false;
+  z=Math.min(c.max,Math.max(c.min,z));if(Math.abs(z-(t.getSettings().zoom||1))<.03)return false;
+  try{await t.applyConstraints({advanced:[{zoom:z}]});V.zoom=z;await new Promise(r=>setTimeout(r,900));return true}catch{return false}
+}
+async function autoLine(){
+  const run=V.run=(V.run||0)+1,live=()=>run===V.run&&V.cal&&V.src;V.found='';
+  const look=async()=>{const w=V.w,h=V.h,f=await findBoard(V.src,w,h);if(!live()||w!==V.w||h!==V.h)return null;if(f){V.pts=f.pts;saveCal()}return f};
+  for(let n=0;n<8&&live();n++){
+    V.note='Looking for the board…';status();await new Promise(r=>setTimeout(r,n?1200:500));if(!live())return;
+    let f=await look();if(!live())return;
+    if(!f){if(n%3===1)await setZoom(.5);continue}
+    /* zoom keeps the middle of the picture still, so the side with the least room sets the limit */
+    let k=9;for(let a=0;a<360;a+=15){const[x,y]=map(V.toImg,215*Math.cos(a*Math.PI/180),215*Math.sin(a*Math.PI/180));
+      k=Math.min(k,V.w/2/Math.abs(x-V.w/2||1),V.h/2/Math.abs(y-V.h/2||1))}
+    if(k>1.12||k<.97){const now=track()?.getSettings?.().zoom||1;if(await setZoom(now*k)&&live())f=await look()||await look()}
+    if(!live())return;
+    if(!f)continue;
+    V.found='Board found. If the lines sit on the wires, press the red button. If not, drag the dots or press Find board.';V.note=V.found;say('Terč nalezen.');status();return;
+  }
+  if(live()){V.note=calHelp;status()}
+}
+
+/* ---------- test recorder: every settled picture stays on this device until it is saved ---------- */
+const REC=[];
+function record(){
+  REC.push({t:Date.now(),note:V.note,turn:G.turn.map(label),tips:V.tips.map(p=>p.map(Math.round)),cal:{w:V.w,h:V.h,pts:V.pts,roi:V.roi,zoom:V.zoom},jpg:work.toDataURL('image/jpeg',.92)});
+  if(REC.length>60)REC.shift();$('saveTest').hidden=false;
+}
+async function saveTest(){
+  const name='darts-test.txt',f=new File([JSON.stringify({ua:navigator.userAgent,frames:REC,result:hist.concat(JSON.stringify(G)).slice(-80)})],name,{type:'text/plain'});
+  if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]}).catch(()=>{});
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+}
+
 /* ---------- camera vision ---------- */
 const V={src:null,w:0,h:0,pts:null,toImg:null,toBoard:null,cal:false,roi:null,region:null,
   prev:null,empty:null,ref:null,acc:null,n:0,seen:0,hand:false,waitClear:false,hold:false,note:'',tips:[]};
@@ -198,7 +342,7 @@ function applyCal(){
     if(bx*bx+by*by<235*235){V.region[y*W+x]=1;V.area++}}
   resetRef();
 }
-function resetRef(){V.byHand=false;V.before=null;V.empty=V.ref=V.prev=V.acc=null;V.n=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
+function resetRef(){V.rec=null;V.byHand=false;V.before=null;V.empty=V.ref=V.prev=V.acc=null;V.n=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
 /* median brightness shift per channel, so auto-exposure is not read as a dart */
 function shift(a,b){
   const o=[[],[],[]];
@@ -284,7 +428,7 @@ function tick(){
     if(f>.0008){V.n=0;V.acc=null;if(f>.05)V.hand=true}
     else{
       V.acc??=new Uint16Array(cur.length);for(let i=0;i<cur.length;i++)V.acc[i]+=cur[i];
-      if(++V.n===STILL){const avg=new Uint8ClampedArray(cur.length);for(let i=0;i<avg.length;i++)avg[i]=V.acc[i]/STILL;V.n=0;V.acc=null;analyse(avg);status()}
+      if(++V.n===STILL){const avg=new Uint8ClampedArray(cur.length);for(let i=0;i<avg.length;i++)avg[i]=V.acc[i]/STILL;V.n=0;V.acc=null;analyse(avg);if(!V.rec||changed(avg,V.rec).frac>.0008){V.rec=avg;record()}status()}
     }
   }
   V.prev=cur;
@@ -293,49 +437,106 @@ setInterval(tick,70);
 
 /* ---------- camera source ---------- */
 let stream=null,camId=store.get('darts.cam')||'',video=document.createElement('video');video.playsInline=true;video.muted=true;
-const calKey=()=>'darts.cal.'+camId;
-async function openCam(id){
-  stream?.getTracks().forEach(t=>t.stop());V.src=null;V.roi=null;
+/* iOS pauses a video that is not in the page */
+video.setAttribute('playsinline','');video.setAttribute('muted','');video.setAttribute('aria-hidden','true');video.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.append(video);
+let camTry=0,opening=false,camName='';
+/* iOS hands out new camera ids, so the saved line-up goes by camera name and picture size */
+const calKey=(w,h)=>'darts.cal.'+(camName||camId)+'.'+w+'x'+h;
+/* show only the camera controls that can do something now */
+function camUi(){
+  const on=!!V.src,cal=on&&V.cal,g=$('game').classList;g.toggle('cal',cal);g.toggle('nocam',!on);$('cam').classList.toggle('cal',cal);$('camBox').hidden=!on;
+  $('calBtn').textContent=cal?'Done, board is empty':on?'Line up board':'Try the camera again';$('calBtn').classList.toggle('main',cal);
+  $('calBtn').hidden=opening;$('calBtn').disabled=cal&&!calOk();$('emptyBtn').hidden=!on||cal;$('findBtn').hidden=!cal;$('saveTest').hidden=cal||!REC.length;$('resetBtn').hidden=!cal;$('cams').hidden=V.demo||!$('cams').options.length;
+}
+function noCam(note){V.src=null;V.roi=null;V.cal=false;opening=false;V.note=note;camUi();status()}
+async function listCams(){
+  const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId);
+  $('cams').replaceChildren(...list.map((d,i)=>new Option(d.label||'Camera '+(i+1),d.deviceId,false,d.deviceId===camId)));camUi();return list;
+}
+const GONE='The camera was disconnected. Plug it back in or pick another one. You can still tap the board to score.';
+/* a camera that is pulled out, or stops sending, must not look like a quiet board */
+function watchCam(t,my){
+  t.onended=()=>{if(my!==camTry)return;noCam(GONE);say('Kamera se odpojila.');setTimeout(()=>{if(my===camTry&&!document.hidden)openCam(camId,true)},800)};
+  t.onmute=()=>setTimeout(()=>{if(my!==camTry||!t.muted||!V.src)return;V.src=null;say('Kamera neposílá obraz.');V.note='The camera stopped sending a picture. You can still tap the board to score.';camUi();status()},1500);
+  t.onunmute=()=>{if(my!==camTry||V.src||opening||!V.roi||t.readyState!=='live')return;video.play().catch(()=>{});V.src=video;V.note='The camera is back.';camUi();status()};
+}
+/* after the phone was locked or another app was open, the picture may stay frozen */
+function revive(){
+  if(document.hidden||$('game').hidden||V.demo||opening||!camId)return;
+  const my=camTry,t0=video.currentTime;video.play().catch(()=>{});
+  setTimeout(()=>{if(my===camTry&&!opening&&!document.hidden&&!$('game').hidden&&(!V.src||video.paused||stream?.getVideoTracks()[0].readyState!=='live'||video.currentTime===t0))openCam(camId,true)},1000);
+}
+document.addEventListener('visibilitychange',revive);
+navigator.mediaDevices?.addEventListener?.('devicechange',async()=>{
+  if(V.demo||$('game').hidden)return;
+  const list=await listCams().catch(()=>[]);if(!V.src&&!opening&&list.some(d=>d.deviceId===camId))openCam(camId,true);
+});
+/* again: reopen the same camera mid-game and carry on with the same line-up */
+async function openCam(id,again){
+  const my=++camTry;stream?.getTracks().forEach(t=>t.stop());stream=null;noCam('If the browser asks to use the camera, allow it.');opening=true;camUi();status();
   const size={width:{ideal:1920},height:{ideal:1080}};
   try{
     if(!navigator.mediaDevices)throw{name:'NoApi'};
-    try{stream=await navigator.mediaDevices.getUserMedia({video:{...size,...(id?{deviceId:{exact:id}}:{facingMode:'environment'})}})}
-    catch(e){if(!id||e.name==='NotAllowedError')throw e;stream=await navigator.mediaDevices.getUserMedia({video:size})}
+    let got;
+    try{got=await navigator.mediaDevices.getUserMedia({video:{...size,...(id?{deviceId:{exact:id}}:{facingMode:'environment'})}})}
+    catch(e){if(!id||again||e.name==='NotAllowedError')throw e;got=await navigator.mediaDevices.getUserMedia({video:{...size,facingMode:'environment'}})}
+    if(my!==camTry)return got.getTracks().forEach(t=>t.stop());
+    stream=got;watchCam(stream.getVideoTracks()[0],my);
     video.srcObject=stream;await video.play();
-    if($('game').hidden){stream.getTracks().forEach(t=>t.stop());stream=null;return}
-    camId=stream.getVideoTracks()[0].getSettings().deviceId||'';store.set('darts.cam',camId);
-    const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
-    $('cams').replaceChildren(...list.map((d,i)=>new Option(d.label||'Camera '+(i+1),d.deviceId,false,d.deviceId===camId)));
-    useSource(video,video.videoWidth,video.videoHeight,store.get(calKey()));
+    if(my!==camTry)return;
+    camName=stream.getVideoTracks()[0].label;camId=stream.getVideoTracks()[0].getSettings().deviceId||'';store.set('darts.cam',camId);
+    await listCams();if(my!==camTry)return;
+    opening=false;useSource(video,video.videoWidth,video.videoHeight,store.get(calKey(video.videoWidth,video.videoHeight)),again);
   }catch(e){
-    V.note=e.name==='NotAllowedError'?'Camera access was blocked. Allow it in the browser and in System Settings, Privacy & Security, Camera. You can still tap the board to score.'
-      :e.name==='NoApi'?'This browser gives no camera access here. Open the file in Chrome on the Mac. You can still tap the board to score.'
-      :'No camera could be opened ('+e.name+'). You can still tap the board to score.';
-    status();
+    if(my!==camTry)return;
+    noCam(e.name==='NotAllowedError'?'Camera access is blocked. Allow it for this page and in '+(/iPhone|iPad/.test(navigator.userAgent)?'Settings, under your browser':'System Settings, Privacy & Security, Camera')+'. You can still tap the board to score.'
+      :e.name==='NoApi'?'This page cannot use the camera here. It needs an https address. You can still tap the board to score.'
+      :again&&e.name==='OverconstrainedError'?GONE
+      :e.name==='NotFoundError'?'No camera was found. Plug one in, then try again. You can still tap the board to score.'
+      :'The camera would not open. Another app may be using it. You can still tap the board to score.');
+    if(navigator.mediaDevices)listCams().catch(()=>{});
   }
 }
-/* sized by the shorter side, so all four dots start inside an upright phone picture too */
-const defaultPts=(w,h)=>CAL.map(([x,y])=>[w/2+x/170*Math.min(w,h)*.36,h/2+y/170*Math.min(w,h)*.36]);
-function useSource(src,w,h,saved){
-  if(saved&&(saved.w!==w||saved.h!==h||saved.pts.some(([x,y])=>!(x>=0&&y>=0&&x<=w&&y<=h))))saved=null;
-  V.src=src;V.w=w;V.h=h;$('cam').width=w;$('cam').height=h;
-  V.pts=saved?saved.pts:defaultPts(w,h);
-  applyCal();setCal(!saved);
+function useSource(src,w,h,saved,again){
+  /* the four starting dots always lie inside the picture, also in portrait */
+  const same=again&&V.pts&&V.w===w&&V.h===h,old={...V};
+  V.src=src;V.w=w;V.h=h;$('cam').width=w;$('cam').height=h;$('cam').style.setProperty('--ar',w/h);
+  if(!(saved?.w===w&&saved.h===h&&saved.pts?.length===4&&saved.pts.every(([x,y])=>x>=0&&y>=0&&x<=w&&y<=h)))saved=null;
+  V.pts=same?old.pts:saved?saved.pts:defaultPts();
+  applyCal();
+  if(src!==video||again&&!V.lining&&(same||saved)){
+    if(same)for(const k of['empty','ref','seen','hand','waitClear','tips'])V[k]=old[k];
+    V.cal=false;V.note=V.empty?'Watching again.':'Getting a clear look at the empty board…';camUi();render();
+  }else setCal(true);
 }
 function setCal(on){
-  V.cal=on;$('resetBtn').hidden=!on;$('emptyBtn').hidden=on;$('cam').classList.toggle('cal',on);$('calBtn').textContent=on?'Done, board is empty':'Line up board';$('calBtn').classList.toggle('main',on);
-  $('msg').textContent=on?'Drag the four dots to the outside wire of the double ring, at the corners 20/1, 6/10, 3/19 and 11/14. The drawn lines should sit on the real wires. You can drag from anywhere: the nearest dot follows your finger.':'';
-  if(!on)applyCal();V.note=on?'Line up the board with the darts out.':'Getting a clear look at the empty board…';status();
+  V.cal=V.lining=on;drag=-1;sel=-1;
+  if(!on)applyCal();V.run=(V.run||0)+1;V.note=on?calHelp:'Getting a clear look at the empty board…';camUi();render();if(on)$('cam').focus({preventScroll:true});scrollTo(0,0);if(on&&V.src===video)autoLine();
 }
-let drag=-1,last=0,grab=[0,0];
+const defaultPts=()=>{const r=Math.min(V.w,V.h)*.36;return CAL.map(([x,y])=>[V.w/2+x/170*r,V.h/2+y/170*r])};
+const calHelp='Take the darts out. Drag the four dots to the outside wire of the double ring, at 20/1, 6/10, 3/19 and 11/14, until the lines sit on the real wires. Arrows nudge the red dot.';
+const DOTS=['20/1','6/10','3/19','11/14'];
+let drag=-1,last=0,grab=[0,0],zoomTill=0;
+/* the four dots must go round the board in order, without crossing */
+function calOk(){
+  const s=V.pts.map((p,i)=>{const q=V.pts[(i+1)%4],r=V.pts[(i+2)%4];return(q[0]-p[0])*(r[1]-q[1])-(q[1]-p[1])*(r[0]-q[0])}),min=V.w*V.h*.002;
+  return s.every(v=>v>min)||s.every(v=>v<-min);
+}
 const evPt=(e,c)=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]};
-const saveCal=()=>{V.toImg=homography(CAL,V.pts);if(V.src===video)store.set(calKey(),{w:V.w,h:V.h,pts:V.pts})};
-$('cam').addEventListener('pointerdown',e=>{if(!V.cal||!V.src)return;const[x,y]=evPt(e,$('cam'));
-  const d=V.pts.map(p=>Math.hypot(p[0]-x,p[1]-y));drag=last=d.indexOf(Math.min(...d));grab=[V.pts[drag][0]-x,V.pts[drag][1]-y];$('cam').setPointerCapture(e.pointerId)});
-$('cam').addEventListener('pointermove',e=>{if(drag<0)return;const p=evPt(e,$('cam')),x=p[0]+grab[0],y=p[1]+grab[1];V.pts[drag]=[Math.min(V.w,Math.max(0,x)),Math.min(V.h,Math.max(0,y))];saveCal()});
-for(const t of['pointerup','pointercancel'])$('cam').addEventListener(t,()=>drag=-1);
+const saveCal=()=>{const ok=calOk();V.toImg=ok?homography(CAL,V.pts):null;if(ok&&V.src===video)store.set(calKey(V.w,V.h),{w:V.w,h:V.h,pts:V.pts});
+  camUi();status()};
+const moveDot=(i,x,y)=>{V.pts[i]=[Math.min(V.w,Math.max(0,x)),Math.min(V.h,Math.max(0,y))];saveCal()};
+const nudge=(dx,dy)=>{if(!V.cal||!V.pts)return;zoomTill=Date.now()+2500;moveDot(last,V.pts[last][0]+dx,V.pts[last][1]+dy)};
+[[-1,0],[0,-1],[0,1],[1,0]].forEach((d,i)=>{const b=$('nudge').children[i];let t=0;const stop=()=>{clearTimeout(t);clearInterval(t)};
+  b.onclick=()=>nudge(...d);b.onpointerdown=()=>{stop();t=setTimeout(()=>{t=setInterval(()=>nudge(...d),50)},350)};b.onpointerup=b.onpointercancel=b.onpointerleave=stop});
+$('camBox').addEventListener('pointerdown',e=>{if(!V.cal||!V.src)return;const[x,y]=evPt(e,$('cam'));
+  const d=V.pts.map(p=>Math.hypot(p[0]-x,p[1]-y));drag=last=d.indexOf(Math.min(...d));
+  /* the nearest dot moves along with the finger, so the finger need not cover it */
+  grab=[V.pts[drag][0]-x,V.pts[drag][1]-y];$('camBox').setPointerCapture(e.pointerId)});
+$('camBox').addEventListener('pointermove',e=>{if(drag<0)return;const[x,y]=evPt(e,$('cam'));moveDot(drag,x+grab[0],y+grab[1])});
+for(const t of['pointerup','pointercancel'])$('camBox').addEventListener(t,()=>drag=-1);
 $('cam').addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-  if(!k||!V.cal||!V.pts)return;e.preventDefault();V.pts[last]=[V.pts[last][0]+k[0],V.pts[last][1]+k[1]];saveCal()});
+  if(!k||!V.cal||!V.pts)return;e.preventDefault();const n=e.shiftKey?10:1;nudge(k[0]*n,k[1]*n)});
 
 /* ---------- drawing ---------- */
 function wires(c,h,numbers){
@@ -348,13 +549,16 @@ function wires(c,h,numbers){
 function drawCam(){
   requestAnimationFrame(drawCam);
   if(!V.src||$('game').hidden)return;
+  /* turning the phone swaps the picture's width and height */
+  const nw=video.videoWidth,nh=video.videoHeight;
+  if(V.src===video&&nw&&nh&&(nw!==V.w||nh!==V.h))useSource(video,nw,nh,store.get(calKey(nw,nh)),true);
   const c=$('cam').getContext('2d'),u=V.w/1000;c.drawImage(V.src,0,0,V.w,V.h);
   c.textAlign='center';c.textBaseline='middle';
-  if(V.cal&&V.toImg){
-    c.strokeStyle='#fff';c.fillStyle='#fff';c.lineWidth=1.2*u;c.font=`700 ${22*u}px sans-serif`;wires(c,V.toImg,true);
-    V.pts.forEach(([x,y],i)=>{c.beginPath();c.arc(x,y,11*u,0,7);c.lineWidth=3*u;c.strokeStyle=i===last?'#ff4b44':'#fff';c.stroke()});
-    if(drag>=0){const[x,y]=V.pts[drag],s=170*u,z=s/5,ox=x<V.w/2?V.w-s-10:10;
-      c.drawImage(V.src,x-z/2,y-z/2,z,z,ox,10,s,s);c.strokeStyle='#ff4b44';c.lineWidth=u;c.strokeRect(ox,10,s,s);
+  if(V.cal){
+    c.strokeStyle='#fff';c.fillStyle='#fff';const px=V.w/$('cam').clientWidth;c.lineWidth=Math.max(1.2*u,px);c.font=`700 ${Math.max(22*u,11*px)}px sans-serif`;if(V.toImg)wires(c,V.toImg,true);
+    const R=Math.max(11*u,13*px);V.pts.forEach(([x,y],i)=>{c.beginPath();c.arc(x,y,R,0,7);c.lineWidth=3*u;c.strokeStyle=i===last?'#ff4b44':'#fff';c.stroke()});
+    if(drag>=0||Date.now()<zoomTill){const[x,y]=V.pts[last],s=Math.max(170*u,120*V.w/$('cam').clientWidth),z=s/5,ox=x-grab[0]*(drag>=0)<V.w/2?V.w-s-10:10;
+      c.fillStyle='#000';c.fillRect(ox,10,s,s);c.drawImage(V.src,x-z/2,y-z/2,z,z,ox,10,s,s);c.fillStyle='#fff';c.font=`700 ${s*.13}px sans-serif`;c.fillText(DOTS[last],ox+s*.2,10+s*.1);c.strokeStyle='#ff4b44';c.lineWidth=u;c.strokeRect(ox,10,s,s);
       c.beginPath();c.moveTo(ox+s/2,10);c.lineTo(ox+s/2,10+s);c.moveTo(ox,10+s/2);c.lineTo(ox+s,10+s/2);c.stroke()}
   }else for(const[x,y]of V.tips){c.strokeStyle='#fff';c.lineWidth=2.5*u;c.beginPath();c.arc(x,y,9*u,0,7);c.stroke()}
 }
@@ -377,12 +581,20 @@ function drawBoard(){
 }
 function status(){
   if(!G)return;const e=evalTurn(),p=G.p[G.cur];let t=V.note;
-  const go=V.src&&V.seen&&!V.hold?' Pull the darts out, or press the red button.':' Press the red button to carry on.';
-  if(G.over)t=G.p.find(q=>q.legs>=G.legs).n+' wins the match!';
+  const pull=V.src&&V.seen&&!V.hold,go=pull?' Pull the darts out, or press the red button.':' Press the red button to carry on.',then=pull?' Pull darts out':' Press the red button';
+  /* the short line is for reading from the oche, the long one for standing at the screen */
+  const h=V.src&&V.cal?(calOk()?'Line up the board':'Dots are crossed'):aim?label(aim):G.over?G.p.find(q=>q.legs>=G.legs).n+' wins!':sel>=0?(G.turn[sel]?'Fix dart ':'Enter dart ')+(sel+1)
+    :e.win?'Game shot!'+then:e.bust?'Bust.'+then:e.done?`${e.from-e.rem}.`+then:opening?'Starting the camera':!V.src?`No camera. ${p.n} to throw`
+    :V.waitClear?'Pull the darts out':t.startsWith('Something')?'Camera blocked or moved':!V.empty?'Wait a moment':p.n+' to throw';
+  if(V.src&&V.cal);
+  else if(aim)t='Slide to adjust, lift to enter.';
+  else if(G.over)t='Match over. Press the red button to play again.';
+  else if(V.waitClear&&!e.done&&sel<0)t='The next throw counts once the board is clear.';
+  else if(sel>=0)t='Tap the board where it really landed, or press Miss.';
   else if(e.win)t=`Game shot! ${p.n} takes the leg.`+go;
   else if(e.bust)t=`Bust. ${p.n} stays on ${e.from}.`+go;
   else if(e.done)t=`${p.n} scored ${e.from-e.rem}.`+go;
-  $('status').textContent=t;
+  const[a,b]=$('status').children;if(a.textContent!==h)a.textContent=h;if(b.textContent!==t)b.textContent=t;
 }
 function render(){
   const e=evalTurn();store.set('darts.game',G);
@@ -394,17 +606,25 @@ function render(){
     el.querySelector('.big').textContent=on?e.rem:p.score;
     el.querySelector('small').textContent=out?'Finish: '+out.map(label).join(', '):'3-dart average '+(p.darts?(p.pts/p.darts*3).toFixed(1):'–');
     return el}));
-  document.querySelectorAll('.slot').forEach((b,i)=>{const d=G.turn[i];b.textContent=d?label(d):'–';b.disabled=!d||G.over;b.classList.toggle('sel',i===sel)});
+  document.querySelectorAll('.slot').forEach((b,i)=>{const d=G.turn[i];const add=!d&&i===G.turn.length&&!e.done;b.textContent=d?label(d):add?'+':'–';b.disabled=!d&&!add||G.over;b.setAttribute('aria-label',`Dart ${i+1}: ${d?label(d):add?'enter by hand':'not thrown'}`);b.classList.toggle('sel',i===sel)});
   $('sum').textContent=e.bust?'Bust':G.turn.reduce((s,d)=>s+val(d),0);
   $('next').textContent=G.over?'Play again':e.win?(G.p[G.cur].legs+1>=G.legs?'Finish match':'Next leg'):'Next player';$('undo').disabled=!hist.length;$('miss').disabled=G.over||(e.done&&sel<0);
   $('voice').textContent=voice?'Voice on':'Voice off';
+  $('game').classList.toggle('fix',sel>=0);
   $('hint').textContent=sel>=0?`Tap where dart ${sel+1} really landed`:'Tap the board to enter a dart by hand';
   drawBoard();status();
 }
 /* ---------- controls ---------- */
-$('board').onclick=e=>{const[x,y]=evPt(e,$('board'));putDart(scoreAt((x-400)/1.95,(y-400)/1.95))};
+/* press shows the score under the finger, sliding adjusts it, lifting enters it */
+let aim=null;
+const byHand=d=>{if(sel>=G.turn.length)sel=-1;putDart(d)};
+const aimAt=e=>{const[x,y]=evPt(e,$('board'));aim=scoreAt((x-400)/1.95,(y-400)/1.95);status()};
+$('board').onpointerdown=e=>{if(!G||G.over||sel<0&&evalTurn().done)return;aimAt(e);$('board').setPointerCapture(e.pointerId)};
+$('board').onpointermove=e=>{if(aim)aimAt(e)};
+$('board').onpointerup=()=>{const d=aim;aim=null;if(d)byHand(d)};
+$('board').onpointercancel=()=>{aim=null;status()};
 document.querySelectorAll('.slot').forEach((b,i)=>b.onclick=()=>{sel=sel===i?-1:i;render()});
-$('miss').onclick=()=>putDart({s:0,m:1});
+$('miss').onclick=()=>byHand({s:0,m:1});
 $('next').onclick=()=>{
   /* a second press right after a visit ended (double click, or the camera got there first) must not skip a player */
   if((G.over||!G.turn.length)&&Date.now()-ended<1200)return;
@@ -416,14 +636,21 @@ $('undo').onclick=()=>{if(!hist.length)return;const n=G.cur,o=G.turn.length,h=hi
   if(V.before?.at===h){V.seen=V.before.seen;V.tips=V.before.tips;V.waitClear=V.before.waitClear;V.before=null}
   V.tips.length=Math.min(V.tips.length,G.turn.length);render()};
 $('voice').onclick=()=>{voice=!voice;store.set('darts.voice',voice);if(!voice)speechSynthesis?.cancel();render()};
-$('quit').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;V.src=null;V.roi=null;$('game').hidden=true;$('setup').hidden=false;$('resume').hidden=!G||G.over};
-$('calBtn').onclick=()=>{if(V.src)setCal(!V.cal)};
-$('resetBtn').onclick=()=>{if(!V.cal)return;last=0;V.pts=defaultPts(V.w,V.h);saveCal()};
+let lock=null;
+async function awake(){if($('game').hidden||document.hidden||lock&&!lock.released)return;try{lock=await navigator.wakeLock.request('screen');if($('game').hidden)lock.release()}catch{}}
+document.addEventListener('visibilitychange',awake);
+$('full').hidden=!document.fullscreenEnabled;
+$('full').onclick=()=>(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{});
+document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen');
+$('quit').onclick=()=>{camTry++;opening=false;clearInterval(D.timer);lock?.release().catch(()=>{});stream?.getTracks().forEach(t=>t.stop());stream=null;V.src=null;V.roi=null;$('game').hidden=true;$('setup').hidden=false;$('resume').hidden=!G||G.over};
+$('calBtn').onclick=()=>{if(!V.src)return openCam(camId);if(V.cal)saveCal();setCal(!V.cal)};
+$('resetBtn').onclick=()=>{V.pts=defaultPts();last=0;drag=-1;zoomTill=0;saveCal()};
+$('findBtn').onclick=autoLine;$('saveTest').onclick=saveTest;
 $('emptyBtn').onclick=()=>{resetRef();V.note='Getting a clear look at the empty board…';status()};
 $('cams').onchange=e=>openCam(e.target.value);
 const read=()=>newGame([$('n0').value.trim()||'Player 1',$('n1').value.trim()||'Player 2'],+$('start').value,+$('legs').value,$('dout').checked);
-function begin(g,demo){G=g;const first=g.p[g.cur];say(`Hraje ${first.n}, zbývá ${evalTurn(g).rem}.`);sel=-1;hist=[];V.note='Starting the camera…';resetRef();V.hold=!!g.turn.length;$('setup').hidden=true;$('game').hidden=false;
-  $('demoTools').hidden=!demo;$('cams').hidden=demo;render();demo?startDemo():openCam(camId);
+function begin(g,demo){G=g;const first=g.p[g.cur];say(`Hraje ${first.n}, zbývá ${evalTurn(g).rem}.`);V.demo=demo;V.cal=false;V.lining=!demo;sel=-1;hist=[];V.note='Starting the camera…';resetRef();V.hold=!!g.turn.length;$('setup').hidden=true;$('game').hidden=false;
+  $('demoTools').hidden=!demo;camUi();render();awake();scrollTo(0,0);demo?startDemo():openCam(camId);
   store.set('darts.names',[g.p[0].n,g.p[1].n])}
 $('form').onsubmit=e=>{e.preventDefault();begin(read(),false)};
 $('demoBtn').onclick=()=>begin(read(),true);
