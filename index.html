@@ -59,7 +59,7 @@ canvas{width:100%;display:block;border-radius:8px;background:#000}
 <div class="row"><button class="main" id="next">Next player</button><button id="miss">Miss</button><button id="undo">Undo</button><button id="voice"></button><button id="quit">New game</button></div>
 <section id="views">
 <div><canvas id="cam" width="1280" height="720" tabindex="0" aria-label="Camera view"></canvas>
-<div class="row tools"><select id="cams" aria-label="Camera"></select><button id="calBtn">Line up board</button><button id="emptyBtn">Board is empty now</button>
+<div class="row tools"><select id="cams" aria-label="Camera"></select><button id="calBtn">Line up board</button><button id="resetBtn" hidden>Reset dots</button><button id="emptyBtn">Board is empty now</button>
 <span id="demoTools" class="row" hidden><button id="throwBtn">Throw a dart</button><button id="pullBtn">Pull darts out</button></span></div>
 <p id="msg"></p></div>
 <div><canvas id="board" width="800" height="800" aria-label="Tap to enter or correct a dart"></canvas>
@@ -314,22 +314,25 @@ async function openCam(id){
     status();
   }
 }
+/* sized by the shorter side, so all four dots start inside an upright phone picture too */
+const defaultPts=(w,h)=>CAL.map(([x,y])=>[w/2+x/170*Math.min(w,h)*.36,h/2+y/170*Math.min(w,h)*.36]);
 function useSource(src,w,h,saved){
+  if(saved&&(saved.w!==w||saved.h!==h||saved.pts.some(([x,y])=>!(x>=0&&y>=0&&x<=w&&y<=h))))saved=null;
   V.src=src;V.w=w;V.h=h;$('cam').width=w;$('cam').height=h;
-  const r=h*.36;V.pts=saved?.w===w&&saved.h===h?saved.pts:CAL.map(([x,y])=>[w/2+x/170*r,h/2+y/170*r]);
-  applyCal();setCal(!(saved?.w===w&&saved.h===h));
+  V.pts=saved?saved.pts:defaultPts(w,h);
+  applyCal();setCal(!saved);
 }
 function setCal(on){
-  V.cal=on;$('cam').classList.toggle('cal',on);$('calBtn').textContent=on?'Done, board is empty':'Line up board';$('calBtn').classList.toggle('main',on);
-  $('msg').textContent=on?'Drag the four dots to the outside wire of the double ring, at the corners 20/1, 6/10, 3/19 and 11/14. The drawn lines should sit on the real wires. Arrow keys nudge the last dot.':'';
+  V.cal=on;$('resetBtn').hidden=!on;$('emptyBtn').hidden=on;$('cam').classList.toggle('cal',on);$('calBtn').textContent=on?'Done, board is empty':'Line up board';$('calBtn').classList.toggle('main',on);
+  $('msg').textContent=on?'Drag the four dots to the outside wire of the double ring, at the corners 20/1, 6/10, 3/19 and 11/14. The drawn lines should sit on the real wires. You can drag from anywhere: the nearest dot follows your finger.':'';
   if(!on)applyCal();V.note=on?'Line up the board with the darts out.':'Getting a clear look at the empty board…';status();
 }
-let drag=-1,last=0;
+let drag=-1,last=0,grab=[0,0];
 const evPt=(e,c)=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]};
 const saveCal=()=>{V.toImg=homography(CAL,V.pts);if(V.src===video)store.set(calKey(),{w:V.w,h:V.h,pts:V.pts})};
 $('cam').addEventListener('pointerdown',e=>{if(!V.cal||!V.src)return;const[x,y]=evPt(e,$('cam'));
-  const d=V.pts.map(p=>Math.hypot(p[0]-x,p[1]-y));drag=last=d.indexOf(Math.min(...d));$('cam').setPointerCapture(e.pointerId)});
-$('cam').addEventListener('pointermove',e=>{if(drag<0)return;const[x,y]=evPt(e,$('cam'));V.pts[drag]=[Math.min(V.w,Math.max(0,x)),Math.min(V.h,Math.max(0,y))];saveCal()});
+  const d=V.pts.map(p=>Math.hypot(p[0]-x,p[1]-y));drag=last=d.indexOf(Math.min(...d));grab=[V.pts[drag][0]-x,V.pts[drag][1]-y];$('cam').setPointerCapture(e.pointerId)});
+$('cam').addEventListener('pointermove',e=>{if(drag<0)return;const p=evPt(e,$('cam')),x=p[0]+grab[0],y=p[1]+grab[1];V.pts[drag]=[Math.min(V.w,Math.max(0,x)),Math.min(V.h,Math.max(0,y))];saveCal()});
 for(const t of['pointerup','pointercancel'])$('cam').addEventListener(t,()=>drag=-1);
 $('cam').addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(!k||!V.cal||!V.pts)return;e.preventDefault();V.pts[last]=[V.pts[last][0]+k[0],V.pts[last][1]+k[1]];saveCal()});
@@ -415,6 +418,7 @@ $('undo').onclick=()=>{if(!hist.length)return;const n=G.cur,o=G.turn.length,h=hi
 $('voice').onclick=()=>{voice=!voice;store.set('darts.voice',voice);if(!voice)speechSynthesis?.cancel();render()};
 $('quit').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;V.src=null;V.roi=null;$('game').hidden=true;$('setup').hidden=false;$('resume').hidden=!G||G.over};
 $('calBtn').onclick=()=>{if(V.src)setCal(!V.cal)};
+$('resetBtn').onclick=()=>{if(!V.cal)return;last=0;V.pts=defaultPts(V.w,V.h);saveCal()};
 $('emptyBtn').onclick=()=>{resetRef();V.note='Getting a clear look at the empty board…';status()};
 $('cams').onchange=e=>openCam(e.target.value);
 const read=()=>newGame([$('n0').value.trim()||'Player 1',$('n1').value.trim()||'Player 2'],+$('start').value,+$('legs').value,$('dout').checked);
