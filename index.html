@@ -87,7 +87,7 @@ const val=d=>d.s*d.m;
 const label=d=>!d.s?'Miss':d.s===25?(d.m===2?'Bull':'25'):['','','D','T'][d.m]+d.s;
 
 /* ---------- game rules ---------- */
-let G=null,hist=[],sel=-1;
+let G=null,hist=[],sel=-1,ended=0;
 const newGame=(names,start,legs,dout)=>({start,legs,dout,cur:0,first:0,turn:[],over:false,
   p:names.map(n=>({n,score:start,legs:0,darts:0,pts:0}))});
 function evalTurn(g=G){
@@ -100,11 +100,11 @@ function evalTurn(g=G){
   return{from,rem,used:i,done:i>=3};
 }
 const snap=()=>{hist.push(JSON.stringify(G));if(hist.length>300)hist.shift()};
-function putDart(d){
+function putDart(d,cam){
   if(!G||G.over)return;
   const fix=sel>=0&&sel<G.turn.length,who=G.p[G.cur].n;
   if(fix){snap();G.turn[sel]=d;sel=-1;G.turn.length=evalTurn().used}
-  else{if(evalTurn().done)return;snap();G.turn.push(d)}
+  else{if(evalTurn().done)return;snap();if(!cam&&onBoard(V.ref))V.byHand=true;G.turn.push(d)}
   const e=evalTurn();
   say((fix?'Oprava: ':'')+spoken(d));
   if(e.win)say(`Konec! ${who} zavírá.`);
@@ -115,7 +115,7 @@ function putDart(d){
 }
 function commit(){
   if(!G||G.over)return;
-  snap();sel=-1;
+  snap();sel=-1;ended=Date.now();
   const e=evalTurn(),p=G.p[G.cur];
   p.darts+=e.bust||!e.win?3:e.used;p.pts+=e.from-e.rem;p.score=e.rem;G.turn=[];
   if(e.win){
@@ -129,13 +129,20 @@ function commit(){
 const singles=[...Array(20)].map((_,i)=>({s:20-i,m:1})).concat({s:25,m:1});
 const trebles=[...Array(20)].map((_,i)=>({s:20-i,m:3}));
 const doubles=[20,16,18,12,10,8,14,6,4,2,19,17,15,13,11,9,7,5,3,1,25].map(s=>({s,m:2}));
+/* lower is a friendlier target: big singles, T20 to T17, and doubles that halve well */
+const EASY={20:0,16:0,18:1,12:2,10:2,8:2,6:3,14:4,4:4,2:6,1:9};
+const cost=(d,last)=>d.m===3?4+(20-d.s)*.8:d.s===25?(d.m===1?5:last?16:14):d.m===1?1+(20-d.s)*.02:(EASY[d.s]??8)+(G.dout?0:3);
 function checkout(n,left){
   if(n>180||left<1)return null;
-  const setup=[...singles,...trebles,{s:25,m:2}],last=G.dout?doubles:[...singles,...trebles,...doubles];
-  for(const l of last)if(val(l)===n)return[l];
-  if(left>1)for(const l of last)for(const a of setup)if(val(a)+val(l)===n)return[a,l];
-  if(left>2)for(const l of last)for(const a of [...trebles,...singles,{s:25,m:2}])for(const b of setup)if(val(a)+val(b)+val(l)===n)return[a,b,l];
-  return null;
+  const setup=[...trebles,...singles,{s:25,m:2}],last=G.dout?doubles:[...singles,...trebles,...doubles];
+  let best=null,low=1e9;
+  const offer=(l,...a)=>{const c=a.reduce((t,d)=>t+12+cost(d),cost(l,true));if(c<low-1e-9){low=c;best=[...a,l]}};
+  for(const l of last){
+    const r=n-val(l);if(r===0)offer(l);
+    if(left>1&&r>0)for(const a of setup){const q=r-val(a);if(q===0)offer(l,a);
+      if(left>2&&q>0&&q<=val(a))for(const b of setup)if(val(b)===q)offer(l,a,b)}
+  }
+  return best;
 }
 let voice=store.get('darts.voice')??true;
 /* spelled so that a Czech voice says "dabl" and "tripl" the way players do */
@@ -191,7 +198,7 @@ function applyCal(){
     if(bx*bx+by*by<235*235){V.region[y*W+x]=1;V.area++}}
   resetRef();
 }
-function resetRef(){V.empty=V.ref=V.prev=V.acc=null;V.n=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
+function resetRef(){V.byHand=false;V.before=null;V.empty=V.ref=V.prev=V.acc=null;V.n=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
 /* median brightness shift per channel, so auto-exposure is not read as a dart */
 function shift(a,b){
   const o=[[],[],[]];
@@ -238,21 +245,27 @@ function findTip(m){
   let n=0,x=0,y=0;for(const q of near)if(along(A,q)*dir>far-2){n++;x+=q%W;y+=q/W|0}
   return[x/n+.5,y/n+.5];
 }
+/* is something on the board that is not in this reference picture? */
+const onBoard=ref=>!!(V.src&&V.prev&&ref&&changed(V.prev,ref).frac>.0008);
 function boardCleared(){
-  const auto=G&&G.turn.length&&V.seen>0&&!V.hold&&(evalTurn().done||V.hand);
-  V.waitClear=false;V.seen=0;V.hand=false;V.tips=[];
+  /* more darts seen than on the card means one was undone: leave the visit open */
+  const auto=G&&G.turn.length&&V.seen>0&&!V.hold&&(evalTurn().done||V.hand&&V.seen<=G.turn.length);
+  V.waitClear=false;V.before=null;V.seen=0;V.hand=false;V.tips=[];
   if(auto)commit();
 }
 function analyse(cur){
-  if(!V.empty){V.empty=V.ref=cur;V.note='Watching. Throw away!';return}
+  if(!V.empty){V.empty=V.ref=cur;V.note=G.turn.length?'Watching. If darts were still in the board, pull them out and press "Board is empty now".':'Watching. Throw away!';return}
   const e=changed(cur,V.empty),isEmpty=e.frac<.0008,done=evalTurn().done;
+  const byHand=V.byHand;V.byHand=false;
   if(isEmpty){
     if(V.waitClear||V.seen&&(done||V.hand))boardCleared();
     if(!V.seen)V.empty=cur;
     V.ref=cur;V.note='Watching. Throw away!';return;
   }
+  const d=byHand||!done&&!V.waitClear?changed(cur,V.ref):null;
+  /* this dart was already entered by hand */
+  if(byHand&&!V.waitClear&&d.frac>=.0008&&d.frac<=.08){V.ref=cur;V.seen++;V.hand=false;return}
   if(done||V.waitClear){V.note='Pull the darts out to carry on.';return}
-  const d=changed(cur,V.ref);
   if(d.frac<.0008){V.ref=cur;return}
   if(d.frac>.08){V.note='Something is in front of the board, or the camera moved. If it moved, line up the board again.';return}
   let back=0,tot=0;for(let i=0;i<d.m.length;i++)if(d.m[i]){tot++;if(!e.m[i])back++}
@@ -260,7 +273,7 @@ function analyse(cur){
   const tip=findTip(d.m);if(!tip)return;
   const ix=tip[0]/V.roi.k+V.roi.x,iy=tip[1]/V.roi.k+V.roi.y,[bx,by]=map(V.toBoard,ix,iy),hit=scoreAt(bx,by);
   V.ref=cur;V.seen++;V.hand=false;V.tips.push([ix,iy]);V.note='Camera saw '+label(hit)+'. Wrong? Tap the dart, then the right spot on the board.';
-  sel=-1;putDart(hit);
+  const keep=sel;sel=-1;V.hold=false;putDart(hit,true);if(keep>=0){sel=keep;render()}
 }
 function tick(){
   if(!V.src||!V.roi||V.cal||!G||G.over)return;
@@ -289,6 +302,7 @@ async function openCam(id){
     try{stream=await navigator.mediaDevices.getUserMedia({video:{...size,...(id?{deviceId:{exact:id}}:{facingMode:'environment'})}})}
     catch(e){if(!id||e.name==='NotAllowedError')throw e;stream=await navigator.mediaDevices.getUserMedia({video:size})}
     video.srcObject=stream;await video.play();
+    if($('game').hidden){stream.getTracks().forEach(t=>t.stop());stream=null;return}
     camId=stream.getVideoTracks()[0].getSettings().deviceId||'';store.set('darts.cam',camId);
     const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
     $('cams').replaceChildren(...list.map((d,i)=>new Option(d.label||'Camera '+(i+1),d.deviceId,false,d.deviceId===camId)));
@@ -360,7 +374,7 @@ function drawBoard(){
 }
 function status(){
   if(!G)return;const e=evalTurn(),p=G.p[G.cur];let t=V.note;
-  const go=V.src&&V.seen?' Pull the darts out, or press the red button.':' Press the red button to carry on.';
+  const go=V.src&&V.seen&&!V.hold?' Pull the darts out, or press the red button.':' Press the red button to carry on.';
   if(G.over)t=G.p.find(q=>q.legs>=G.legs).n+' wins the match!';
   else if(e.win)t=`Game shot! ${p.n} takes the leg.`+go;
   else if(e.bust)t=`Bust. ${p.n} stays on ${e.from}.`+go;
@@ -379,7 +393,7 @@ function render(){
     return el}));
   document.querySelectorAll('.slot').forEach((b,i)=>{const d=G.turn[i];b.textContent=d?label(d):'–';b.disabled=!d||G.over;b.classList.toggle('sel',i===sel)});
   $('sum').textContent=e.bust?'Bust':G.turn.reduce((s,d)=>s+val(d),0);
-  $('next').textContent=G.over?'Play again':e.win?'Next leg':'Next player';$('undo').disabled=!hist.length;$('miss').disabled=G.over||(e.done&&sel<0);
+  $('next').textContent=G.over?'Play again':e.win?(G.p[G.cur].legs+1>=G.legs?'Finish match':'Next leg'):'Next player';$('undo').disabled=!hist.length;$('miss').disabled=G.over||(e.done&&sel<0);
   $('voice').textContent=voice?'Voice on':'Voice off';
   $('hint').textContent=sel>=0?`Tap where dart ${sel+1} really landed`:'Tap the board to enter a dart by hand';
   drawBoard();status();
@@ -389,9 +403,15 @@ $('board').onclick=e=>{const[x,y]=evPt(e,$('board'));putDart(scoreAt((x-400)/1.9
 document.querySelectorAll('.slot').forEach((b,i)=>b.onclick=()=>{sel=sel===i?-1:i;render()});
 $('miss').onclick=()=>putDart({s:0,m:1});
 $('next').onclick=()=>{
-  if(G.over){hist=[];G=newGame(G.p.map(p=>p.n),G.start,G.legs,G.dout);V.waitClear=V.seen>0;V.seen=0;V.tips=[];return render()}
-  if(V.seen)V.waitClear=true;V.seen=0;V.hand=false;V.tips=[];commit()};
-$('undo').onclick=()=>{if(!hist.length)return;const n=G.cur,o=G.turn.length;G=JSON.parse(hist.pop());sel=-1;if(G.cur!==n||G.turn.length>o)V.hold=true;V.tips.length=Math.min(V.tips.length,G.turn.length);render()};
+  /* a second press right after a visit ended (double click, or the camera got there first) must not skip a player */
+  if((G.over||!G.turn.length)&&Date.now()-ended<1200)return;
+  if(G.over){ended=Date.now();hist=[];G=newGame(G.p.map(p=>p.n),G.start,G.legs,G.dout);V.waitClear=V.waitClear||V.seen>0;V.seen=0;V.hold=false;V.before=null;V.tips=[];return render()}
+  const before={seen:V.seen,tips:V.tips,waitClear:V.waitClear};
+  if(V.seen||onBoard(V.empty))V.waitClear=true;V.seen=0;V.hand=false;V.tips=[];commit();V.before={...before,at:hist.at(-1)}};
+$('undo').onclick=()=>{if(!hist.length)return;const n=G.cur,o=G.turn.length,h=hist.pop();G=JSON.parse(h);sel=-1;if(G.cur!==n||!o&&G.turn.length)V.hold=true;
+  /* taking back "Next player" with the darts still in: the camera picks up where it was */
+  if(V.before?.at===h){V.seen=V.before.seen;V.tips=V.before.tips;V.waitClear=V.before.waitClear;V.before=null}
+  V.tips.length=Math.min(V.tips.length,G.turn.length);render()};
 $('voice').onclick=()=>{voice=!voice;store.set('darts.voice',voice);if(!voice)speechSynthesis?.cancel();render()};
 $('quit').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;V.src=null;V.roi=null;$('game').hidden=true;$('setup').hidden=false;$('resume').hidden=!G||G.over};
 $('calBtn').onclick=()=>{if(V.src)setCal(!V.cal)};
