@@ -212,13 +212,13 @@ function homography(src,dst){
 }
 const map=(h,x,y)=>{const w=h[6]*x+h[7]*y+h[8];return[(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w]};
 
-/* where a point z mm in front of the board appears: recovers the camera pose from the calibration */
-function outward(H,w,h){
-  const cx=w/2,cy=h/2,c=[0,1,2].map(j=>[H[j]-cx*H[6+j],H[3+j]-cy*H[6+j],H[6+j]]),[a,b,t]=c;
-  const f2=-(a[0]*b[0]+a[1]*b[1])/(a[2]*b[2]),big=Math.max(w,h),f=f2>(.5*big)**2&&f2<(4*big)**2?Math.sqrt(f2):big;
-  const k=c.map(v=>[v[0]/f,v[1]/f,v[2]]),s=(Math.hypot(...k[0])+Math.hypot(...k[1]))/2,[p,q]=k.map(v=>v.map(n=>n/s*Math.sign(t[2])));
-  const n=[p[2]*q[1]-p[1]*q[2],p[0]*q[2]-p[2]*q[0],p[1]*q[0]-p[0]*q[1]],T=k[2].map(v=>v/s*Math.sign(t[2]));
-  return(x,y,z)=>{const o=[0,1,2].map(i=>p[i]*x+q[i]*y+T[i]+n[i]*z);return[f*o[0]/o[2]+cx,f*o[1]/o[2]+cy]};
+/* where a point z mm in front of the board appears. How flattened the board looks gives the tilt, which stays steady when the
+   line-up is rough, unlike a full camera pose; the side that looks smaller is the far one, and darts lean towards it */
+function outward(H){
+  const o=map(H,0,0),a=map(H,1,0),b=map(H,0,1),A=a[0]-o[0],B=b[0]-o[0],C=a[1]-o[1],D=b[1]-o[1];
+  const p=A*A+B*B,q=A*C+B*D,r=C*C+D*D,t=.5*Math.atan2(2*q,p-r)+Math.PI/2,l=Math.sqrt(2*Math.hypot((p-r)/2,q)),x=Math.cos(t)*l,y=Math.sin(t)*l;
+  const n=A*D-B*C,far=H[6]*(D*x-B*y)/n+H[7]*(A*y-C*x)/n,s=far<0?-1:1;
+  return(u,v,z)=>{const e=map(H,u,v),k=s*z*(1+z/1000);return[e[0]+x*k,e[1]+y*k]};
 }
 
 /* ---------- automatic line-up ----------
@@ -291,6 +291,13 @@ async function setZoom(z){
   z=Math.min(c.max,Math.max(c.min,z));if(Math.abs(z-(t.getSettings().zoom||1))<.03)return false;
   try{await t.applyConstraints({advanced:[{zoom:z}]});V.zoom=z;await new Promise(r=>setTimeout(r,900));return true}catch{return false}
 }
+/* how far the picture can be zoomed with the board and darts sticking out 160 mm anywhere on it still inside */
+function room(){
+  const out=outward(V.toImg);let k=9;
+  for(let a=0;a<360;a+=15)for(const[r,z]of[[195,0],[172,160]]){const[x,y]=out(r*Math.cos(a*Math.PI/180),r*Math.sin(a*Math.PI/180),z);
+    k=Math.min(k,V.w/2/(Math.abs(x-V.w/2)||1),V.h/2/(Math.abs(y-V.h/2)||1))}
+  return k*.97;
+}
 async function autoLine(){
   const run=V.run=(V.run||0)+1,live=()=>run===V.run&&V.cal&&V.src;V.found='';
   const look=async()=>{const w=V.w,h=V.h,f=await findBoard(V.src,w,h);if(!live()||w!==V.w||h!==V.h)return null;if(f){V.pts=f.pts;saveCal()}return f};
@@ -299,12 +306,12 @@ async function autoLine(){
     let f=await look();if(!live())return;
     if(!f){if(n%3===1)await setZoom(.5);continue}
     /* zoom keeps the middle of the picture still, so the side with the least room sets the limit */
-    let k=9;for(let a=0;a<360;a+=15){const[x,y]=map(V.toImg,215*Math.cos(a*Math.PI/180),215*Math.sin(a*Math.PI/180));
-      k=Math.min(k,V.w/2/Math.abs(x-V.w/2||1),V.h/2/Math.abs(y-V.h/2||1))}
+    let k=room();
     if(k>1.12||k<.97){const now=track()?.getSettings?.().zoom||1;if(await setZoom(now*k)&&live())f=await look()||await look()}
     if(!live())return;
     if(!f)continue;
-    V.found='Board found. If the lines sit on the wires, press the red button. If not, drag the dots or press Find board.';V.note=V.found;say('Terč nalezen.');status();return;
+    const tight=room()<.93;
+    V.found=(tight?'Board found, but darts near the edge will stick out of the picture. Move the phone back or centre the board, then press Find board. ':'Board found. ')+'If the lines sit on the wires, press the red button. If not, drag the dots or press Find board.';V.note=V.found;say(tight?'Terč nalezen, ale posuň telefon dál.':'Terč nalezen.');status();return;
   }
   if(live()){V.note=calHelp;status()}
 }
@@ -325,69 +332,121 @@ async function saveTest(){
 const V={src:null,w:0,h:0,pts:null,toImg:null,toBoard:null,cal:false,roi:null,region:null,
   prev:null,empty:null,ref:null,acc:null,n:0,seen:0,hand:false,waitClear:false,hold:false,note:'',tips:[]};
 const work=document.createElement('canvas'),wc=work.getContext('2d',{willReadFrequently:true});
-const STILL=5,THR=60;
+const STILL=3,THR=60;
 function applyCal(){
   V.toImg=homography(CAL,V.pts);V.toBoard=homography(V.pts,CAL);
   if(!V.toImg||!V.toBoard)return;
-  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
-  for(let a=0;a<360;a+=10){const[x,y]=map(V.toImg,240*Math.cos(a*Math.PI/180),240*Math.sin(a*Math.PI/180));
+  /* watch the board plus the space in front of it, where the back ends of the darts are */
+  V.out=outward(V.toImg);
+  const o=V.out(0,0,0),e=V.out(0,0,160),ex=e[0]-o[0],ey=e[1]-o[1];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(let a=0;a<360;a+=5){const f=a%10?175:235,[u,v]=map(V.toImg,f*Math.cos(a*Math.PI/180),f*Math.sin(a*Math.PI/180)),x=a%10?u+ex:u,y=a%10?v+ey:v;
     x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(V.w,x1);y1=Math.min(V.h,y1);
   const k=Math.min(1,900/Math.max(x1-x0,y1-y0));
   work.width=Math.max(8,Math.round((x1-x0)*k));work.height=Math.max(8,Math.round((y1-y0)*k));
   V.roi={x:x0,y:y0,w:x1-x0,h:y1-y0,k};
-  V.out=outward(V.toImg,V.w,V.h);
   const W=work.width,H=work.height;V.region=new Uint8Array(W*H);V.area=0;
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[bx,by]=map(V.toBoard,x/k+x0,y/k+y0);
-    if(bx*bx+by*by<235*235){V.region[y*W+x]=1;V.area++}}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const near=(s,r)=>{const[bx,by]=map(V.toBoard,x/k+x0-ex*s,y/k+y0-ey*s);return bx*bx+by*by<r*r};
+    if(near(0,235)||near(.4,175)||near(.7,175)||near(1,175)){V.region[y*W+x]=1;V.area++}}
   resetRef();
 }
-function resetRef(){V.rec=null;V.byHand=false;V.before=null;V.empty=V.ref=V.prev=V.acc=null;V.n=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
-/* median brightness shift per channel, so auto-exposure is not read as a dart */
-function shift(a,b){
-  const o=[[],[],[]];
-  for(let i=0;i<V.region.length;i+=97)if(V.region[i])for(let c=0;c<3;c++)o[c].push(a[i*4+c]-b[i*4+c]);
-  return o.map(l=>l.sort((p,q)=>p-q)[l.length>>1]||0);
+function resetRef(){V.rec=null;V.byHand=false;V.before=null;V.was=null;V.empty=V.ref=V.prev=V.acc=V.half=null;V.off=[0,0];V.n=0;V.odd=0;V.seen=0;V.hand=false;V.waitClear=false;V.tips=[]}
+/* per channel gain and offset that turn picture b into a, taken from the dark and the bright parts of the board,
+   so auto-exposure and room light are not read as a dart */
+function light(a,b){
+  const l=[];for(let i=0;i<V.region.length;i+=197)if(V.region[i])l.push(i*4);
+  const med=v=>v.sort((p,q)=>p-q)[v.length>>1]||0,n=l.length/3|0;
+  return[0,1,2].map(c=>{l.sort((p,q)=>b[p+c]-b[q+c]);const[lo,hi]=[l.slice(0,n),l.slice(-n)].map(p=>[med(p.map(i=>a[i+c])),med(p.map(i=>b[i+c]))]);
+    const g=hi[1]-lo[1]>30?Math.min(2,Math.max(.5,(hi[0]-lo[0])/(hi[1]-lo[1]))):1;return[g,lo[0]-g*lo[1]]});
 }
-function changed(a,b,step=1){
-  const s=shift(a,b),N=V.region.length,m=step===1?new Uint8Array(N):null;let n=0,t=0;
-  for(let i=0;i<N;i+=step){if(!V.region[i])continue;t++;const j=i*4;
-    if(Math.abs(a[j]-b[j]-s[0])+Math.abs(a[j+1]-b[j+1]-s[1])+Math.abs(a[j+2]-b[j+2]-s[2])>THR){n++;if(m)m[i]=1}}
-  return{m,frac:n/(t||1)};
+/* quick look at some of the pixels, for movement */
+function moved(a,b,step=7){
+  const s=light(a,b);let n=0,t=0;
+  for(let i=0;i<V.region.length;i+=step)if(V.region[i]){t++;let d=0;for(let c=0;c<3;c++)d+=Math.abs(a[i*4+c]-Math.min(255,b[i*4+c]*s[c][0]+s[c][1]));if(d>THR*1.5)n++}
+  return n/(t||1);
 }
-function findTip(m){
-  const W=work.width,H=work.height,lab=new Int32Array(W*H),blobs=[],st=[];
-  for(let i=0;i<m.length;i++)if(m[i]&&!lab[i]){
-    const px=[];lab[i]=1;st.push(i);
-    while(st.length){const q=st.pop();px.push(q);const x=q%W,y=q/W|0;
-      for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H)continue;
-        const k=Y*W+X;if(m[k]&&!lab[k]){lab[k]=1;st.push(k)}}}
-    blobs.push(px);
+/* full comparison: evens out the light, follows a board that shifted by a pixel or two, and is less strict on sharp edges */
+function changed(a,b){
+  const W=work.width,H=work.height,s=light(a,b),N=W*H,m=new Uint8Array(N),d=new Float32Array(N);let u=0,v=0,n=0,area=0;
+  const at=(j,c,fx,fy)=>(b[j+c]*(1-fx)+b[j+4+c]*fx)*(1-fy)+(b[j+W*4+c]*(1-fx)+b[j+W*4+4+c]*fx)*fy;
+  for(let k=0;k<4;k++){let A=0,B=0,C=0,P=0,Q=0;const ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;
+    for(let y=6;y<H-6;y+=2)for(let x=6+y%4/2;x<W-6;x+=3){const i=y*W+x;if(!V.region[i])continue;const j=((y+iy)*W+x+ix)*4;
+      const gx=(b[j+5]-b[j-3])/2*s[1][0],gy=(b[j+W*4+1]-b[j-W*4+1])/2*s[1][0];if(Math.abs(gx)+Math.abs(gy)<12)continue;
+      const r=a[i*4+1]-Math.min(255,at(j,1,fx,fy)*s[1][0]+s[1][1]);if(Math.abs(r)>70)continue;
+      A+=gx*gx;B+=gx*gy;C+=gy*gy;P+=gx*r;Q+=gy*r}
+    const D=A*C-B*B;if(D<1)break;u=Math.max(-3,Math.min(3,u+(C*P-B*Q)/D));v=Math.max(-3,Math.min(3,v+(A*Q-B*P)/D))}
+  const ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;
+  for(let y=5;y<H-5;y++)for(let x=5;x<W-5;x++){const i=y*W+x;if(!V.region[i])continue;area++;const j=((y+iy)*W+x+ix)*4;let e=0;
+    for(let c=0;c<3;c++)e+=Math.abs(a[i*4+c]-Math.max(0,Math.min(255,at(j,c,fx,fy)*s[c][0]+s[c][1])));
+    d[i]=e=Math.max(0,e-(Math.abs(b[j+5]-b[j-3])+Math.abs(b[j+W*4+1]-b[j-W*4+1]))*.25);if(e>THR){m[i]=1;n++}}
+  return{m,d,n,frac:n/(area||1),u,v};
+}
+/* find a new dart in a comparison: the best thin straight line within the directions a dart can point, followed down to
+   where it ends. old marks pixels covered by darts already in the board. guess marks one whose tip could not be seen. Null when the change does not look like a dart. */
+function findTip({m,d},old){
+  const W=work.width,H=work.height,px=[];let sx=0,sy=0;
+  /* drop specks: a real change has company */
+  for(let y=5;y<H-5;y++)for(let x=5;x<W-5;x++){const i=y*W+x;if(m[i]&&m[i-1]+m[i+1]+m[i-W]+m[i+W]>1){px.push(i);sx+=x;sy+=y}}
+  if(px.length<V.area*.0004)return null;
+  const R=V.roi,cx=sx/px.length,cy=sy/px.length,[bx,by]=map(V.toBoard,cx/R.k+R.x,cy/R.k+R.y),o=V.out(bx,by,0),v=V.out(bx,by+100,0),p=V.out(bx,by,100);
+  const mm=Math.hypot(v[0]-o[0],v[1]-o[1])*R.k/100,ox=(o[0]-p[0])*R.k,oy=(o[1]-p[1])*R.k,reach=Math.hypot(ox,oy)/100,side=reach>.3*mm;
+  /* often only the bright flight stands out. The barrel and the thin steel point are fainter, so look for them with a lower
+     threshold, just above the picture noise, but only where the rest of this dart can be: from the clear part towards the board */
+  const some=[];for(let i=0;i<d.length;i+=89)if(V.region[i])some.push(d[i]);some.sort((a,b)=>a-b);
+  const low=Math.min(THR,Math.max(22,some[some.length*.8|0]*2)),weak=[],dx=ox/reach/100,dy=oy/reach/100,len=150*(side?reach:mm);
+  for(let y=5;y<H-5;y++)for(let x=5;x<W-5;x++){const i=y*W+x;if(d[i]<low||(d[i-1]>low)+(d[i+1]>low)+(d[i-W]>low)+(d[i+W]>low)<2)continue;
+    const X=x-cx,Y=y-cy,t=side?X*dx+Y*dy:0,c=side?Math.abs(Y*dx-X*dy):Math.hypot(X,Y);if(m[i]||(side?t>-len*.6&&t<len*1.3&&c<25*mm+Math.abs(t)*.7:c<len))weak.push(i)}
+  /* score every line by the change on it minus the change beside it, which favours a thin dart over a shadow or a hand;
+     seen from the side, the pose limits which way a dart can point (loosely, as the line-up may be rough) */
+  const N=weak.length,mid=side?Math.atan2(oy,ox):0,span=side?36:90,off=W+H,F=Math.max(4,Math.round(3.5*mm)),hist=new Float32Array(off+4*F),step=Math.max(1,N/8000|0),lines=[];
+  for(let g=-span;g<span;g+=1.5){const a=mid+g*Math.PI/180,c=Math.cos(a),s=Math.sin(a);hist.fill(0);let n=0,r=0;
+    for(let k=0;k<N;k+=step){const q=weak[k];hist[(((q/W|0)*c-(q%W)*s+off)/2|0)+F]+=Math.min(d[q],120)}
+    const near=(cy*c-cx*s+off)/2+F,w=Math.max(8,14*mm);
+    for(let k=Math.max(F+1,near-w|0);k<Math.min(off+F,near+w);k++){const e=hist[k]+hist[k-1]-(hist[k-F]+hist[k-F-1]+hist[k+F]+hist[k+F-1])/2;if(e>n){n=e;r=k}}
+    lines.push({n,a,rho:(r-F)*2-off})}
+  lines.sort((p,q)=>q.n-p.n);let best=null;const tried=[];
+  for(const l of lines){if(tried.length>11)break;if(tried.some(q=>Math.abs(q.a-l.a)<.04))continue;tried.push(l);const r=follow(l);if(r&&(!best||r.score>best.score))best=r}
+  /* a hand near the board has most of its change away from any one line */
+  if(best){let near=0;for(const q of px)if(Math.abs((q/W|0)*best.ux-(q%W)*best.uy-best.y*best.ux+best.x*best.uy)<24*mm)near++;if(near<px.length*.45)return null}
+  return best;
+
+  function follow({a,rho}){
+    const barrel=Math.max(9,9*mm),point=Math.max(6,4.5*mm),mid2=Math.max(2,2.5*mm);
+    let ux=Math.cos(a),uy=Math.sin(a),x0=-uy*rho,y0=ux*rho,S,lo=1e9,hi=-1e9;
+    const at=(t,w)=>{const x=Math.round(x0+ux*t-uy*w),y=Math.round(y0+uy*t+ux*w);return x<5||y<5||x>=W-5||y>=H-5?-1:y*W+x};
+    /* slice across the line: where the change around it starts and stops */
+    const slice=t=>{let top=0;for(let w=-2;w<=2;w++){const i=at(t,w);if(i>=0)top=Math.max(top,d[i])}if(top<low)return null;
+      let l=0,h=0;const lim=Math.max(low*.7,top*.45),on=w=>{const i=at(t,w);return i>=0&&d[i]>lim};
+      while(l>-60&&(on(l-1)||on(l-2)))l--;while(h<60&&(on(h+1)||on(h+2)))h++;return[t,(l+h)/2,h-l+1,top]};
+    /* how much more the line itself changed than both sides of it */
+    const f=5.5*mm,ridge=t=>{let c=0,l=0,r=0;for(let k=-1;k<=1;k++)for(let w=-1;w<=1;w++){const i=at(t+k,w),j=at(t+k,f+w),q=at(t+k,-f+w);if(i<0||j<0||q<0)return 0;c+=d[i];l+=d[j];r+=d[q]}
+      return(c-Math.max(l,r))/9};
+    for(const q of weak){const x=q%W-x0,y=(q/W|0)-y0;if(Math.abs(y*ux-x*uy)<3){const t=x*ux+y*uy;lo=Math.min(lo,t);hi=Math.max(hi,t)}}
+    for(let pass=0;pass<3;pass++){
+      S=[];for(let t=Math.floor(lo);t<=hi;t++){const s=slice(t);if(s&&s[2]<barrel)S.push(s)}
+      const L=S.filter(s=>Math.abs(s[1])<Math.max(3,4*mm));if(L.length<12*mm)return null;
+      let n=0,a=0,b=0,A=0,B=0;for(const[t,w]of L){const g=Math.max(1,Math.min(100,ridge(t)));n+=g;a+=g*t;b+=g*w;A+=g*t*t;B+=g*t*w}
+      const k=(n*B-a*b)/(n*A-a*a||1),c=(b-k*a)/n,T=a/n,l=Math.hypot(1,k);
+      x0+=ux*T-uy*(k*T+c);y0+=uy*T+ux*(k*T+c);[ux,uy]=[(ux-uy*k)/l,(uy+ux*k)/l];lo-=T;hi-=T;
+    }
+    S=[];const wide=[0,0];let all=0;for(let t=Math.floor(lo);t<=hi;t++){const s=slice(t);if(!s)continue;all++;if(s[2]<barrel&&Math.abs(s[1])<mid2)S.push(t);else wide[t>0?1:0]++}
+    if(S.length<12*mm||S.length<all*.35)return null; // a hand is wide all along, a dart mostly thin
+    if(!side&&wide[1]>wide[0]){ux*=-1;uy*=-1;S=S.map(t=>-t).reverse()}
+    /* where does it end? Add up evidence for the dart along the line and take a little away wherever there is none, so a point
+       that vanishes against its bed for a bit is bridged, and stray marks beyond it are not. Hidden behind an older dart is neutral */
+    const clear=[];let shut=0;for(const q of px){const x=q%W-x0,y=(q/W|0)-y0;if(Math.abs(y*ux-x*uy)<8*mm)clear.push(x*ux+y*uy)}
+    clear.sort((a,b)=>b-a);let back=clear[clear.length>>1]??S[0];for(const t of clear)if(t<back&&t>back-15*mm)back=t;
+    back=Math.floor(back);let end=back,sum=0,score=0;
+    for(let t=back;t<back+len*1.25;t++){const i=at(t,0);if(i<0)break;const s=slice(t),r=ridge(t),on=s&&Math.abs(s[1])<mid2&&s[2]<barrel,thin=s&&s[2]<point;
+      sum+=on&&r>(thin?Math.max(30,low*1.2):90)?1:r>low*.8&&(!s||on&&thin)?.45:old&&old[i]?0:t<S[0]?0:-.3;if(sum>score){score=sum;end=t}}
+    /* right at the point the dart and its shadow meet */
+    for(let k=0;k<4*mm&&slice(end+1)?.[3]>THR;k++)end++;
+    /* the clear part alone may be just the flight: a whole dart is longer, unless the picture ends or another dart hides it */
+    for(let k=1;k<=12*mm;k++){const i=at(back-k,0);if(i<0||!V.region[i]||old&&old[i])shut=1}
+    /* then the tip has to be about a dart's length from its back end: a good guess, and far better than marking the flight */
+    const guess=side&&!shut&&end-back<len*.75;if(guess)end=back+len*.97;
+    return{guess,ux,uy,x:x0+ux*end+.5,y:y0+uy*end+.5,score};
   }
-  blobs.sort((a,b)=>b.length-a.length);
-  if(!blobs.length||blobs[0].length<V.area*.0007)return null;
-  const axis=px=>{let sx=0,sy=0;for(const q of px){sx+=q%W;sy+=q/W|0}const cx=sx/px.length,cy=sy/px.length;let a=0,b=0,c=0;
-    for(const q of px){const x=q%W-cx,y=(q/W|0)-cy;a+=x*x;b+=x*y;c+=y*y}
-    const t=.5*Math.atan2(2*b,a-c);return{cx,cy,ux:Math.cos(t),uy:Math.sin(t)}};
-  const along=(A,q)=>(q%W-A.cx)*A.ux+((q/W|0)-A.cy)*A.uy,across=(A,q)=>-(q%W-A.cx)*A.uy+((q/W|0)-A.cy)*A.ux;
-  const range=(A,px)=>{let lo=1e9,hi=-1e9;for(const q of px){const t=along(A,q);if(t<lo)lo=t;if(t>hi)hi=t}return[lo,hi]};
-  let px=blobs[0],A=axis(px),[lo,hi]=range(A,px);
-  /* a wire or shadow can split one dart: rejoin pieces lying on its axis */
-  for(const b of blobs.slice(1)){if(b.length<8)break;const[l,h]=range(A,b),mid=b[b.length>>1];
-    if(Math.abs(across(A,mid))<(hi-lo)*.15&&l<hi+(hi-lo)*.4&&h>lo-(hi-lo)*.4)px=px.concat(b)}
-  A=axis(px);[lo,hi]=range(A,px);const L=hi-lo;
-  /* the flight end is wide, the point end is thin */
-  const spread=f=>{let n=0,s=0,s2=0;for(const q of px)if(f(along(A,q))){const v=across(A,q);n++;s+=v;s2+=v*v}return n?s2/n-(s/n)**2:1e9};
-  let dir=spread(t=>t<lo+L*.3)<spread(t=>t>hi-L*.3)?-1:1;
-  /* seen from the side, the pose says which way a dart sticks out, which beats judging by width */
-  const [mx,my]=map(V.toBoard,A.cx/V.roi.k+V.roi.x,A.cy/V.roi.k+V.roi.y),o0=V.out(mx,my,0),o1=V.out(mx,my,100);
-  const ox=(o1[0]-o0[0])*V.roi.k,oy=(o1[1]-o0[1])*V.roi.k,dot=ox*A.ux+oy*A.uy;
-  if(Math.hypot(ox,oy)>25&&Math.abs(dot)>.5*Math.hypot(ox,oy))dir=dot>0?-1:1;
-  const near=px.filter(q=>dir<0?along(A,q)<lo+L*.45:along(A,q)>hi-L*.45);
-  if(near.length>=20){const B=axis(near);if(Math.abs(B.ux*A.ux+B.uy*A.uy)>.8){if(B.ux*A.ux+B.uy*A.uy<0){B.ux*=-1;B.uy*=-1}A=B}}
-  let far=-1e9;for(const q of near)far=Math.max(far,along(A,q)*dir);
-  let n=0,x=0,y=0;for(const q of near)if(along(A,q)*dir>far-2){n++;x+=q%W;y+=q/W|0}
-  return[x/n+.5,y/n+.5];
 }
 /* is something on the board that is not in this reference picture? */
 const onBoard=ref=>!!(V.src&&V.prev&&ref&&changed(V.prev,ref).frac>.0008);
@@ -398,37 +457,42 @@ function boardCleared(){
   if(auto)commit();
 }
 function analyse(cur){
-  if(!V.empty){V.empty=V.ref=cur;V.note=G.turn.length?'Watching. If darts were still in the board, pull them out and press "Board is empty now".':'Watching. Throw away!';return}
-  const e=changed(cur,V.empty),isEmpty=e.frac<.0008,done=evalTurn().done;
+  if(!V.empty){V.was=null;V.empty=V.ref=cur;V.note=G.turn.length?'Watching. If darts were still in the board, pull them out and press "Board is empty now".':'Watching. Throw away!';return}
+  const e=changed(cur,V.empty),isEmpty=e.frac<.0006,done=evalTurn().done;
   const byHand=V.byHand;V.byHand=false;
   if(isEmpty){
     if(V.waitClear||V.seen&&(done||V.hand))boardCleared();
-    if(!V.seen)V.empty=cur;
-    V.ref=cur;V.note='Watching. Throw away!';return;
+    if(!V.seen&&e.frac<.0002){V.off=[V.off[0]+e.u,V.off[1]+e.v];V.was=null;V.empty=V.ref=cur}
+    if(!V.seen){V.ref=V.empty;V.was=null;V.odd=0;V.note='Watching. Throw away!';return}
   }
   const d=byHand||!done&&!V.waitClear?changed(cur,V.ref):null;
   /* this dart was already entered by hand */
-  if(byHand&&!V.waitClear&&d.frac>=.0008&&d.frac<=.08){V.ref=cur;V.seen++;V.hand=false;return}
+  if(byHand&&!V.waitClear&&d.frac>=.0008&&d.frac<=.08){V.ref=cur;V.was=null;V.seen++;V.hand=false;return}
   if(done||V.waitClear){V.note='Pull the darts out to carry on.';return}
-  if(d.frac<.0008){V.ref=cur;return}
+  if(d.frac<.0002){V.ref=cur;V.was=null;V.odd=0;return}
   if(d.frac>.08){V.note='Something is in front of the board, or the camera moved. If it moved, line up the board again.';return}
-  let back=0,tot=0;for(let i=0;i<d.m.length;i++)if(d.m[i]){tot++;if(!e.m[i])back++}
-  if(back/tot>.6){V.ref=cur;V.note='A dart came out.';return}
-  const tip=findTip(d.m);if(!tip)return;
-  const ix=tip[0]/V.roi.k+V.roi.x,iy=tip[1]/V.roi.k+V.roi.y,[bx,by]=map(V.toBoard,ix,iy),hit=scoreAt(bx,by);
-  V.ref=cur;V.seen++;V.hand=false;V.tips.push([ix,iy]);V.note='Camera saw '+label(hit)+'. Wrong? Tap the dart, then the right spot on the board.';
+  /* where the picture changed, is it now nearer to the empty board than before? */
+  const was=V.was??=changed(V.ref,V.empty);let now=0,then=0;for(let i=0;i<d.m.length;i++)if(d.m[i]){now+=e.d[i];then+=was.d[i]}
+  if(now<then*.5){V.ref=cur;V.was=null;V.odd=0;V.note='A dart came out.';return}
+  const tip=findTip(d,was.m);
+  /* never swallow a change that might be a dart: keep comparing with the old picture, and give up only after a while */
+  if(!tip){if(++V.odd>25){V.ref=cur;V.was=null;V.odd=0;V.note='Something changed, but no dart was seen. If one is in, tap the board to score it.'}return}
+  const ix=(tip.x+e.u+V.off[0])/V.roi.k+V.roi.x,iy=(tip.y+e.v+V.off[1])/V.roi.k+V.roi.y,[bx,by]=map(V.toBoard,ix,iy),hit=scoreAt(bx,by);
+  V.ref=cur;V.was=null;V.odd=0;V.seen++;V.hand=false;V.tips.push([ix,iy]);V.note=(tip.guess?'Hard to see, my guess is ':'Camera saw ')+label(hit)+'. Wrong? Tap the dart, then the right spot on the board.';
   const keep=sel;sel=-1;V.hold=false;putDart(hit,true);if(keep>=0){sel=keep;render()}
 }
+/* two short averages in a row must agree before they count, so a dart landing halfway through is never averaged away */
 function tick(){
   if(!V.src||!V.roi||V.cal||!G||G.over)return;
   const R=V.roi;wc.drawImage(V.src,R.x,R.y,R.w,R.h,0,0,work.width,work.height);
   const cur=wc.getImageData(0,0,work.width,work.height).data;
   if(V.prev){
-    const f=changed(cur,V.prev,7).frac;
-    if(f>.0008){V.n=0;V.acc=null;if(f>.05)V.hand=true}
+    const f=moved(cur,V.prev);if(f>.05)V.hand=true;
+    if(f>.004){V.n=0;V.acc=V.half=null}
     else{
       V.acc??=new Uint16Array(cur.length);for(let i=0;i<cur.length;i++)V.acc[i]+=cur[i];
-      if(++V.n===STILL){const avg=new Uint8ClampedArray(cur.length);for(let i=0;i<avg.length;i++)avg[i]=V.acc[i]/STILL;V.n=0;V.acc=null;analyse(avg);if(!V.rec||changed(avg,V.rec).frac>.0008){V.rec=avg;record()}status()}
+      if(++V.n===STILL){const b=V.half,a=V.half=new Uint8ClampedArray(cur.length);for(let i=0;i<a.length;i++)a[i]=V.acc[i]/STILL;V.n=0;V.acc=null;
+        if(b&&moved(a,b,2)<.0002){const avg=new Uint8ClampedArray(a.length);for(let i=0;i<a.length;i++)avg[i]=(a[i]+b[i])/2;analyse(avg);if(!V.rec||changed(avg,V.rec).frac>.0004){V.rec=avg;record()}status()}}
     }
   }
   V.prev=cur;
@@ -658,36 +722,55 @@ $('resume').onclick=()=>begin(G||store.get('darts.game'),false);
 {const n=store.get('darts.names');if(n){$('n0').value=n[0];$('n1').value=n[1]}const g=store.get('darts.game');$('resume').hidden=!g||g.over}
 
 /* ---------- simulated board, seen at an angle, for trying and testing ---------- */
-const D={c:document.createElement('canvas'),bg:document.createElement('canvas'),darts:[],hand:false,timer:0,
+const D={harsh:{noise:.4,shadow:.5},c:document.createElement('canvas'),bg:document.createElement('canvas'),darts:[],hand:false,timer:0,
   img:new Image(),pts:[[678.7,181],[846.5,518.6],[600.6,796],[392,446]]};
 async function startDemo(){
   const photo=$('photo')?.textContent.trim();if(photo){D.img.src=photo;await D.img.decode()}
-  const W=photo?D.img.naturalWidth:1280,H=photo?D.img.naturalHeight:1048;
+  const v=D.view,z=v?.s||1,W=v?.w||(photo?D.img.naturalWidth:1280),H=v?.h||(photo?D.img.naturalHeight:1048),ax=W/2-640*z,ay=H/2-524*z;D.true=v?D.pts.map(([x,y])=>[x*z+ax,y*z+ay]):D.pts;D.lay=D.key=null;D.count=0;D.pose=[.9+Math.random()*.25,(Math.random()-.5)*.2]; // the estimate of how darts lean is never exact
+  
   for(const c of[D.c,D.bg]){c.width=W;c.height=H}
-  const c=D.bg.getContext('2d');D.h=homography(CAL,D.pts);
-  if(photo)c.drawImage(D.img,0,0);else{c.fillStyle='#6d5a48';c.fillRect(0,0,W,H);paintBoard(c,D.h,225)}
+  const c=D.bg.getContext('2d');c.fillStyle='#a89880';c.fillRect(0,0,W,H);D.h=homography(CAL,D.true);if(photo)c.drawImage(D.img,ax,ay,1280*z,D.img.naturalHeight*z);else paintBoard(c,D.h,225);
   D.darts=[];clearInterval(D.timer);D.timer=setInterval(drawDemo,50);drawDemo();
-  useSource(D.c,W,H,{w:W,h:H,pts:D.pts.map(p=>[...p])});
+  useSource(D.c,W,H,{w:W,h:H,pts:CAL.map(([x,y])=>map(D.h,...[x,y].map(q=>q+(Math.random()<.5?-1:1)*(.33+Math.random()*.67)*(D.rough||0)*.7)))});
+}
+/* darts are drawn full size in true perspective. Test only: darts501.sim.harsh={shadow,noise,expo,wobble,faint} (1 = strong)
+   for bad conditions; sim.view={w,h,s} for another picture size; sim.rough=mm for a sloppy line-up; sim.still={x,y,r} leaves a hand in view, in photo pixels */
+const LOOKS=[['#c4c8cc','#23252a','#15161a','#1b1c20'],['#d9dbdd','#8b9096','#2c5fb8','#2f6fe0'],['#33363a','#a8894a','#e8e8e6','#f1f1ee'],['#c9ccd0','#4a4d52','#b3202a','#d42a35']];
+function harshLayer(H){
+  const c=D.lay.getContext('2d'),W=D.c.width,h=D.c.height,lean=outward(D.h),out=(x,y,z)=>{const a=map(D.h,x,y),b=lean(x,y,z),X=(b[0]-a[0])*D.pose[0],Y=(b[1]-a[1])*D.pose[0];return[a[0]+X-Y*D.pose[1],a[1]+Y+X*D.pose[1]]};c.filter='none';c.globalAlpha=1;c.drawImage(D.bg,0,0);
+  const poly=(p,f)=>{c.beginPath();p.forEach((q,i)=>c[i?'lineTo':'moveTo'](...q));c.closePath();c.fillStyle=f;c.fill()};
+  const shape=(d,look,lx,ly,flat)=>{ // lx,ly: how far the light throws the shadow per mm of height
+    const at=(z,u=0,v=0)=>{const X=d.x+d.tx*z+u,Y=d.y+d.ty*z+v,Z=z-u*d.tx-v*d.ty;return flat?out(X+lx*Z,Y+ly*Z,0):out(X,Y,Z)};
+    const tube=(a,b,r,r2,f)=>{const p=at(a),q=at(b),l=Math.hypot(q[0]-p[0],q[1]-p[1])||1,n=[-(q[1]-p[1])/l,(q[0]-p[0])/l],
+      k=z=>{const e=at(z,0,1),o=at(z);return Math.hypot(e[0]-o[0],e[1]-o[1])},A=k(a)*r,B=k(b)*r2;
+      poly([[p[0]+n[0]*A,p[1]+n[1]*A],[q[0]+n[0]*B,q[1]+n[1]*B],[q[0]-n[0]*B,q[1]-n[1]*B],[p[0]-n[0]*A,p[1]-n[1]*A]],f)};
+    if(!flat&&H.faint)c.globalAlpha=1-H.faint;tube(0,28,.7,1.2,look[0]);tube(28,34,2,3.4,look[1]);tube(34,76,3.4,3.2,look[1]);c.globalAlpha=flat?c.globalAlpha:1;tube(76,118,2.4,2.4,look[2]);
+    for(const r of[d.roll,d.roll+Math.PI/2]){const u=Math.cos(r),v=Math.sin(r);
+      poly([[108,0],[120,18],[146,18],[150,0],[146,-18],[120,-18]].map(([z,s])=>at(z,u*s,v*s)),look[3])}};
+  if(H.shadow)for(const[lx,ly,a,bl]of[[.12,.55,.34,2.5],[-.3,.2,.16,4],[.35,.1,.12,4]]){
+    c.globalAlpha=a*H.shadow;c.filter=`blur(${bl}px)`;for(const d of D.darts)shape(d,['#000','#000','#000','#000'],lx,ly,true)}
+  c.filter='none';c.globalAlpha=1;for(const d of D.darts)shape(d,LOOKS[d.look]);
 }
 function drawDemo(){
-  const c=D.c.getContext('2d');c.globalAlpha=1;c.drawImage(D.bg,0,0);
-  for(const d of D.darts){
-    const[x,y]=map(D.h,d.x,d.y),at=(t,s=0)=>[x+d.dx*t-d.dy*s,y+d.dy*t+d.dx*s];c.lineCap='butt';
-    const seg=(a,b,w,f)=>{c.beginPath();c.moveTo(...at(a));c.lineTo(...at(b));c.lineWidth=w;c.strokeStyle=f;c.stroke()};
-    seg(0,.25,2.5,'#c9ccd0');seg(.25,.62,8,'#8b9096');seg(.62,.8,4,'#2c5fb8');
-    c.beginPath();[[.74,0],[.84,.13],[1.05,.13],[1,0],[1.05,-.13],[.84,-.13]].forEach((p,i)=>c[i?'lineTo':'moveTo'](...at(...p)));c.fillStyle='#2f6fe0';c.fill();
-  }
-  if(D.hand){c.fillStyle='#c98f6b';c.beginPath();c.ellipse(760+Math.random()*60,520,170,260,.5,0,7);c.fill()}
-  c.globalAlpha=.05;for(let i=0;i<60;i++){c.fillStyle=i%2?'#fff':'#000';c.fillRect(Math.random()*1280,Math.random()*1050,40,40)}c.globalAlpha=1;
+  const c=D.c.getContext('2d'),H=D.harsh,W=D.c.width,h=D.c.height,R=Math.random,now=D.clock=(D.clock||0)+50;
+  if(!D.lay){D.lay=document.createElement('canvas');D.lay.width=W;D.lay.height=h;D.grain=document.createElement('canvas');D.grain.width=W+64;D.grain.height=h+64;
+    const g=D.grain.getContext('2d'),im=g.createImageData(W+64,h+64);for(let i=0;i<im.data.length;i++)im.data[i]=i%4===3?255:R()*256;g.putImageData(im,0,0);D.gain=1}
+  const key=JSON.stringify(D.darts);if(key!==D.key){if(D.darts.length>(D.count||0)){D.hit=now;D.off=[R()-.5,R()-.5]}D.count=D.darts.length;D.key=key;harshLayer(H)}
+  const e=now-(D.hit??-1e4),w=(H.wobble||0)*2.5*Math.exp(-e/150)*Math.cos(e/25),o=D.off||[0,0],k=(H.wobble||0)*.6;
+  if(H.expo&&R()<.004)D.gain=1+(R()-.5)*.3*H.expo; // a light or the camera jumps; the slow part is a drift
+  c.filter=`brightness(${D.gain*(1+(H.expo||0)*.08*Math.sin(now/9000))})`;c.drawImage(D.lay,o[0]*k+w,o[1]*k+w/2);
+  const v=D.view,z=v?.s||1,at=D.still||D.hand&&{x:760+R()*60,y:500+R()*40,r:200},s=at&&{x:(at.x-640)*z+W/2,y:(at.y-524)*z+h/2,r:at.r*z};
+  if(s){c.fillStyle='#c98f6b';c.beginPath();c.ellipse(s.x,s.y,s.r,s.r*.45,.5,0,7);c.ellipse(s.x-s.r*.8,s.y-s.r*.55,s.r*.5,s.r*.12,.5,0,7);c.fill()}
+  c.filter='none';if(H.noise){c.globalAlpha=.09*H.noise;c.drawImage(D.grain,-R()*64|0,-R()*64|0);c.globalAlpha=1}
 }
 function throwDart(x,y){
   if(D.darts.length>=3)return;
   if(x==null){const g=()=>(Math.random()+Math.random()+Math.random()-1.5)*38;x=g();y=-100+g()}
-  D.darts.push({x,y,dx:75+Math.random()*30,dy:-25+Math.random()*35});
+  D.darts.push({x,y,tx:(Math.random()-.5)*.3,ty:-.08+(Math.random()-.5)*.36,roll:Math.random()*1.57,look:D.look??1});
 }
 $('throwBtn').onclick=()=>throwDart();
 $('pullBtn').onclick=()=>{D.hand=true;setTimeout(()=>{D.darts=[]},400);setTimeout(()=>{D.hand=false},800)};
-window.darts501={V,throwDart,scoreAt,evalTurn,checkout,get G(){return G},set G(g){G=g;render()}};
+window.darts501={V,fwd:(d,x,y)=>map(d.h,x,y),mapBack:(d,p)=>map(homography(d.true,CAL),...p),sim:D,throwDart,scoreAt,evalTurn,checkout,get G(){return G},set G(g){G=g;render()}};
 drawCam();
 }
 </script></body></html>
